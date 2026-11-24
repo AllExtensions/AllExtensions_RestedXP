@@ -1,0 +1,20 @@
+## Interface: 16001
+## Title: AllExtensions: RestedXP for Questie
+## Notes: Shows on Questie's quest icons what the guide needs, and hides icons it does not.
+## Author: Oldkisik
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Scroll_03
+## LoadOnDemand: 1
+## Dependencies: AllExtensions, Questie
+## X-AllExtensions-API: 1
+## X-AllExtensions-Integration: questie
+## X-AllExtensions-Module: rxp
+## X-AllExtensions-Addon: Questie
+## X-AllExtensions-AddonTitle: Questie
+## X-AllExtensions-Uses: questdata
+## X-License: MIT
+## X-Website: https://github.com/AllExtensions/AllExtensions
+
+Icons.lua
+Marks.lua
+MapFilter.lua

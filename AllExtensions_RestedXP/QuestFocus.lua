@@ -16,28 +16,73 @@
 -- the ones your level is too low for: the next quest to pick up needs a higher level. Each line
 -- shows how
 -- many chain quests are left to catch up and where the chain starts. Clicking a line routes
--- there (Shortest Path Forever, else TomTom, else the game's map pin); its RXP-style skip
--- circle skips the quest's elements in RXP too (ticks RXP's own circles), so the step moves
--- on once nothing else in it is open.
-
+-- there (the shared route job: Shortest Path Forever, else TomTom, else the game's map pin);
+-- its RXP-style skip circle skips the quest's elements in RXP too (ticks RXP's own circles),
+-- so the step moves on once nothing else in it is open.
 --
--- Options are on the RestedXP tab of the AllExtensions window (the rows at the end of this
--- file); settings and manual choices are kept per character.
+-- What a quest needs first, where it starts and what level it wants comes from the shared
+-- quest data job (Questie). Other addons are not touched here: what the module does for
+-- Questie's tracker and with Almanac's chains is in its integrations, which plug into
+-- M.shared (the end of this file says what is in there).
+--
+-- The features and their commands are declared at the end of this file. Which features are
+-- on, and your manual choices, are kept per character.
 
-local _, AE = ...
+local ADDON, ns = ...
+local M = AllExtensions:Module(ADDON)
+local QD = M:Job("questdata")
+local Routes = M:Job("route")
 
-AE:ModulePart("rxp", function(ns, mod)
+do
     local Q = C_QuestLog
-    local db = ns.cdb    -- this character's settings and choices
+    local shared = M.shared -- what the module offers its integrations
+    local db = M.chardata   -- this character's choices
     db.hidden = db.hidden or {}
     db.pinned = db.pinned or {}
     db.focusHidden = db.focusHidden or {}
     db.keep = db.keep or {} -- quests you chose to keep in the not-needed panel
     -- left over from the standalone RXP Quest Focus addon, which had its own window and button
     db.mapCheck, db.minimapHidden, db.minimapAngle, db.settingsPoint = nil, nil, nil, nil
+
+    -- 1.0.0 kept its switches in this table. Each one is a feature's starting state, once:
+    -- was(key) for the module's own, and db.legacy for what its integrations do now (they
+    -- may load in a later session, so those wait here until taken).
+    local function was(key)
+        local value = db[key]
+        db[key] = nil
+        return value
+    end
+    if db.markAhead ~= nil or db.aheadMapBadge ~= nil or db.aheadMinimapBadge ~= nil or db.hideLowMap ~= nil then
+        local marks = db.markAhead ~= false
+        db.legacy = {
+            ["marks"] = marks,
+            ["questie-tooltips"] = marks,
+            ["questie-map"] = marks and db.aheadMapBadge ~= false,
+            ["questie-minimap"] = marks and db.aheadMinimapBadge ~= false,
+            ["questie-filter"] = db.hideLowMap ~= false,
+            ["almanac-marks"] = marks,
+        }
+        db.markAhead, db.aheadMapBadge, db.aheadMinimapBadge, db.hideLowMap = nil, nil, nil, nil
+    end
+    -- true, false, or nil when 1.0.0 saved nothing for it
+    local function Legacy(key)
+        local old = db.legacy
+        if not old then return nil end
+        local value = old[key]
+        old[key] = nil
+        if next(old) == nil then db.legacy = nil end
+        return value
+    end
+    ns.Legacy, shared.Legacy = Legacy, Legacy
+
     local busy = false   -- true while this addon changes watches, so they are not taken as manual
     local accepted = {}  -- questID -> GetTime() of QUEST_ACCEPTED (the game auto-watches new quests)
-    local questieTracker -- Questie's tracker module, if Questie is loaded
+    -- The handles of two features, set when each starts (end of this file). Timers go through
+    -- them: a timer of a feature that is off does nothing.
+    local trackerHandle, panelsHandle
+    local loggedIn = false -- PLAYER_LOGIN is over
+    local focusOn = false  -- the feature "Track only step quests" is on
+    local shown = {}       -- the guide panels that are on: shown.missing, .unavailable, .unneeded
 
     -- RXP maps some guide quest IDs to the variant you actually have (faction/mirror quests).
     local function ResolveId(id)
@@ -87,10 +132,14 @@ AE:ModulePart("rxp", function(ns, mod)
         return Q.GetQuestWatchType(id) ~= nil
     end
 
-    local function QuestieTracked(id)
-        if questieTracker and questieTracker.IsTrackedByQuestie then
-            local ok, tracked = pcall(questieTracker.IsTrackedByQuestie, id)
-            if ok then return tracked end
+    -- Another quest tracker may keep its own list beside the game's (Questie's does). Its
+    -- integration says so with shared.Tracker.IsTracked = function(id) -> true, false or nil.
+    shared.Tracker = {}
+    local function OtherTracked(id)
+        local ask = shared.Tracker.IsTracked
+        if ask then
+            local ok, tracked = pcall(ask, id)
+            if ok and tracked ~= nil then return tracked end
         end
         return NativeWatched(id)
     end
@@ -115,7 +164,7 @@ AE:ModulePart("rxp", function(ns, mod)
         -- The game watches newly accepted quests by itself; that is not a manual choice.
         local t = accepted[id]
         if t and GetTime() - t < 3 then return end
-        if db.focused then
+        if focusOn then
             db.focusHidden[id] = nil
             db.pinned[id] = true
         else
@@ -125,13 +174,14 @@ AE:ModulePart("rxp", function(ns, mod)
 
     local function OnManualRemove(id)
         if busy or not db or type(id) ~= "number" then return end
-        if db.focused then
+        if focusOn then
             db.pinned[id] = nil
             db.focusHidden[id] = true
         else
             db.hidden[id] = true
         end
     end
+    shared.Tracker.ManualRemove = OnManualRemove -- for a tracker that untracks without the game's call
 
     -- Main ---------------------------------------------------------------------
 
@@ -161,10 +211,10 @@ AE:ModulePart("rxp", function(ns, mod)
                 show = not db.hidden[id]
             end
 
-            local native, questie = NativeWatched(id), QuestieTracked(id)
-            if show and not (native and questie) then
+            local native, other = NativeWatched(id), OtherTracked(id)
+            if show and not (native and other) then
                 Q.AddQuestWatch(id)
-            elseif not show and (native or questie) then
+            elseif not show and (native or other) then
                 Q.RemoveQuestWatch(id)
             end
         end
@@ -174,11 +224,10 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Switches mode. Focus-mode changes are dropped, so focus starts as just RXP's step quests;
     -- show all brings back your own list (everything except what you untracked there).
     local function SetFocus(on)
-        if not db then return end
-        db.focused = on and true or false
+        focusOn = on and true or false
         wipe(db.pinned)
         wipe(db.focusHidden)
-        Apply(db.focused)
+        Apply(focusOn)
     end
 
     -- A different guide starts focus clean, like switching mode: quests you tracked by hand for
@@ -196,43 +245,26 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Re-apply focus mode shortly after something changes; several triggers in a row run once.
     local pending = false
     local function ScheduleRefocus(delay)
-        if pending or not (db and db.focused) then return end
+        if pending or not focusOn then return end
         pending = true
-        C_Timer.After(delay or 0.5, function()
+        trackerHandle:After(delay or 0.5, function()
             pending = false
-            if db.focused then Apply(true) end
+            if focusOn then Apply(true) end
         end)
     end
 
-    -- Quest data (Questie database) --------------------------------------------
-
-    local questieDB -- Questie's QuestieDB module
-    local zoneDB    -- Questie's ZoneDB module (area ID -> map ID)
-    local questXP   -- Questie's QuestXP module (quest XP at your level)
+    -- Quest data: the shared job "questdata" (QD), which Questie answers -----------------
 
     local pretendNothingDone = false -- /ae rxp demo: walk chains as if you never started them
 
     local function QuestDone(id)
         if pretendNothingDone then return false end
         if Q.IsQuestFlaggedCompleted and Q.IsQuestFlaggedCompleted(id) then return true end
-        return Questie and Questie.db and Questie.db.char and Questie.db.char.complete
-            and Questie.db.char.complete[id] and true or false
+        return QD.Completed(id)
     end
-
-    local function Query(fnName, id, field)
-        local fn = questieDB and questieDB[fnName]
-        if type(fn) ~= "function" or type(id) ~= "number" then return nil end
-        local ok, value = pcall(fn, id, field)
-        if ok then return value end
-    end
-
-    local function QuestField(id, field) return Query("QueryQuestSingle", id, field) end
-    local function NpcField(id, field) return Query("QueryNPCSingle", id, field) end
-    local function ObjectField(id, field) return Query("QueryObjectSingle", id, field) end
-    local function ItemField(id, field) return Query("QueryItemSingle", id, field) end
 
     local function QuestName(id)
-        local name = QuestField(id, "name")
+        local name = QD.Name(id)
         if not name and Q.GetTitleForQuestID then name = Q.GetTitleForQuestID(id) end
         if not name and RXP and RXP.GetQuestName then
             local ok, n = pcall(RXP.GetQuestName, id)
@@ -260,7 +292,7 @@ AE:ModulePart("rxp", function(ns, mod)
     -- "needs 20" in red when you can't take it yet. Quests can share a name (Chen's Empty Keg is
     -- a level 15 and a level 24 quest), so the level tells them apart.
     local function LevelText(id)
-        local level = QuestField(id, "questLevel")
+        local level = QD.Level(id)
         if type(level) ~= "number" or level <= 0 then return nil end
         local color = "|cffffd100"
         if GetQuestDifficultyColor then
@@ -280,9 +312,7 @@ AE:ModulePart("rxp", function(ns, mod)
 
     -- The quest's XP at your current level (Questie's estimate, the one its tooltips show), or nil.
     local function QuestXPValue(id)
-        if not (questXP and type(questXP.GetQuestLogRewardXP) == "function") then return nil end
-        local ok, xp = pcall(questXP.GetQuestLogRewardXP, questXP, id)
-        if ok and type(xp) == "number" and xp > 0 then return xp end
+        return QD.XP(id)
     end
 
     local function FormatXP(xp)
@@ -292,7 +322,7 @@ AE:ModulePart("rxp", function(ns, mod)
 
     -- The level the quest needs when yours is lower (the game doesn't offer it yet), else nil.
     local function NeedsLevel(id)
-        local need = QuestField(id, "requiredLevel")
+        local need = QD.RequiredLevel(id)
         if type(need) == "number" and need > (UnitLevel("player") or 0) then return need end
     end
 
@@ -304,44 +334,25 @@ AE:ModulePart("rxp", function(ns, mod)
         return text
     end
 
-    -- Whether your race and class may take the quest (0/nil masks mean everyone).
+    -- Whether your race and class may take the quest.
     local function ForMe(id)
-        local races = QuestField(id, "requiredRaces")
-        local race = select(3, UnitRace("player"))
-        if type(races) == "number" and races > 0 and race and bit.band(races, bit.lshift(1, race - 1)) == 0 then
-            return false
-        end
-        local classes = QuestField(id, "requiredClasses")
-        local class = select(3, UnitClass("player"))
-        if type(classes) == "number" and classes > 0 and class and bit.band(classes, bit.lshift(1, class - 1)) == 0 then
-            return false
-        end
-        return true
+        return QD.ForPlayer(id)
     end
 
-    -- Dungeon quests: tagged Dungeon (Questie fixes the tags the Classic client lacks)
-    -- or set inside a dungeon zone. The not-needed panel never suggests abandoning them.
+    -- Dungeon quests: tagged Dungeon by the game or known as one to the quest data. The
+    -- not-needed panel never suggests abandoning them.
     local DUNGEON_TAG = 81
     local function IsDungeonQuest(id)
-        if questieDB and type(questieDB.IsDungeonQuest) == "function" then
-            local ok, yes = pcall(questieDB.IsDungeonQuest, id)
-            if ok and yes then return true end
-        end
         if Q and Q.GetQuestTagInfo then
             local ok, info = pcall(Q.GetQuestTagInfo, id)
             if ok and type(info) == "table" and info.tagID == DUNGEON_TAG then return true end
         end
-        local area = QuestField(id, "zoneOrSort")
-        if type(area) == "number" and area > 0 and zoneDB and type(zoneDB.IsDungeonZone) == "function" then
-            local ok, yes = pcall(zoneDB.IsDungeonZone, area)
-            if ok and yes then return true end
-        end
-        return false
+        return QD.IsDungeon(id)
     end
 
     -- The quests between you and `id`, in the order you do them, ending with `id`.
     -- A quest already in your log stops the walk (you continue from it).
-    -- preQuestGroup: all are needed. preQuestSingle: any one is enough, the shortest branch is used.
+    -- group: all are needed. single: any one is enough, the shortest branch is used.
     local function Chain(id, inLog, memo, visiting)
         if memo[id] then return memo[id] end
         if inLog[id] or visiting[id] then return { id } end
@@ -357,16 +368,12 @@ AE:ModulePart("rxp", function(ns, mod)
             end
         end
 
-        local group = QuestField(id, "preQuestGroup")
-        if type(group) == "table" then
-            for _, p in ipairs(group) do
-                p = math.abs(p)
-                if not QuestDone(p) then push(Chain(p, inLog, memo, visiting)) end
-            end
+        local group, single = QD.Before(id)
+        for _, p in ipairs(group) do
+            if not QuestDone(p) then push(Chain(p, inLog, memo, visiting)) end
         end
 
-        local single = QuestField(id, "preQuestSingle")
-        if type(single) == "table" and #single > 0 then
+        if #single > 0 then
             local done = false
             for _, p in ipairs(single) do
                 if QuestDone(p) then done = true break end
@@ -395,65 +402,10 @@ AE:ModulePart("rxp", function(ns, mod)
 
     -- A quest you did that locks this one out for good, if any.
     local function LockedBy(id)
-        local exclusive = QuestField(id, "exclusiveTo")
-        if type(exclusive) == "table" then
-            for _, other in ipairs(exclusive) do
-                if QuestDone(other) then return other end
-            end
+        for _, other in ipairs(QD.ExclusiveTo(id)) do
+            if QuestDone(other) then return other end
         end
     end
-
-    local function UiMap(area)
-        if not (zoneDB and type(area) == "number") then return nil end
-        local ok, map = pcall(zoneDB.GetUiMapIdByAreaId, zoneDB, area)
-        if ok and map then return map end
-        local ok2, parent = pcall(zoneDB.GetParentZoneId, zoneDB, area)
-        if ok2 and parent then
-            ok, map = pcall(zoneDB.GetUiMapIdByAreaId, zoneDB, parent)
-            if ok and map then return map end
-        end
-    end
-
-    -- Adds every spawn of an NPC or object as {map, x, y (0-1), npc, name}.
-    local function AddSpots(out, spawns, npc, name)
-        if type(spawns) ~= "table" then return end
-        for area, list in pairs(spawns) do
-            local map = UiMap(area)
-            if map and type(list) == "table" then
-                for _, s in ipairs(list) do
-                    local x, y = s[1], s[2]
-                    if type(x) == "number" and type(y) == "number" and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
-                        out[#out + 1] = { map = map, x = x / 100, y = y / 100, npc = npc, name = name }
-                    end
-                end
-            end
-        end
-    end
-
-    -- Where to go for a "startedBy" / "finishedBy" field: {npcIds, objectIds, itemIds}.
-    local function Spots(by)
-        local out = {}
-        if type(by) ~= "table" then return out end
-        local faction = UnitFactionGroup("player") == "Alliance" and "A" or "H"
-        local npcs = type(by[1]) == "table" and by[1] or {}
-        local hostile = {}
-        for _, npc in ipairs(npcs) do
-            local side = NpcField(npc, "friendlyToFaction")
-            if side == "AH" or side == faction then -- nil means hostile to both
-                AddSpots(out, NpcField(npc, "spawns"), npc, NpcField(npc, "name"))
-            else
-                hostile[#hostile + 1] = npc
-            end
-        end
-        if #out == 0 then -- only the other faction's giver is known: better than nothing
-            for _, npc in ipairs(hostile) do AddSpots(out, NpcField(npc, "spawns"), npc, NpcField(npc, "name")) end
-        end
-        for _, obj in ipairs(type(by[2]) == "table" and by[2] or {}) do
-            AddSpots(out, ObjectField(obj, "spawns"), nil, ObjectField(obj, "name"))
-        end
-        return out
-    end
-
     local function WorldPos(map, x, y)
         if not (C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
         local ok, continent, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
@@ -535,122 +487,18 @@ AE:ModulePart("rxp", function(ns, mod)
         return skipped and not left
     end
 
-    -- Settings (the RestedXP tab). nil means on.
-    --   db.panels          all panels on the RXP window
-    --   db.showMissing     the missing-quest panel
-    --   db.showUnavailable the unavailable-quest panel
-    --   db.showUnneeded    the not-needed (abandon) panel
-    local function PanelOn(key)
-        return db ~= nil and db.panels ~= false and db[key] ~= false
-    end
     local Render         -- defined below; draws the missing-quest panel, route changes redraw it
 
-    -- Routes ---------------------------------------------------------------------
-    -- route = {kind = "spf" | "tomtom" | "native", title, uid (TomTom), handBack}
-    -- handBack: Shortest Path was following RXP when we took over, so RXP gets it back after.
-
-    local OWNER, RXP_OWNER = "AllExtensions", "RestedXP"
-    local route, routeTicker
-
-    local function SPF()
-        local api = ShortestPathForever and ShortestPathForever.API
-        return type(api) == "table" and type(api.NavigateRoute) == "function" and api or nil
-    end
-
-    local function SPFOwns(owner)
-        local api = SPF()
-        if not (api and api.CurrentStop) then return false end
-        local ok, stop = pcall(api.CurrentStop, owner)
-        return ok and stop ~= nil and stop ~= false
-    end
-
-    -- Hands Shortest Path back to the RXP waypoint, the way its own RestedXP follower starts it
-    -- (Core/RestedXP.lua); it only restarts by itself when RXP's waypoint moves.
-    local function ResumeRXP()
-        local api = SPF()
-        local arrow = RXP and RXP.arrowFrame
-        local element = arrow and arrow.element
-        local step = element and element.step
-        if not (api and element and step and step.active) or SPFOwns(RXP_OWNER) then return end
-        if ShortestPathForeverDB and ShortestPathForeverDB.restedxp == false then return end
-        local map, x, y = element.zone, element.x, element.y
-        if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return end
-        local title = (element.title or step.arrowtext or step.title or "RestedXP"):gsub("RXP_[A-Z]+_", "")
-        pcall(api.NavigateRoute, RXP_OWNER, { { map = map, x = x / 100, y = y / 100, title = title, hold = true } })
-    end
-
-    local function RouteActive()
-        if not route then return false end
-        if route.kind == "spf" then return SPFOwns(OWNER) end
-        if route.kind == "native" then return C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() or false end
-        return true -- TomTom: shown until you stop it here or remove it there
-    end
-
-    local function RouteEnded()
-        local handBack = route and route.kind == "spf" and route.handBack
-        local api, reason = SPF(), nil
-        if handBack and api and api.Ended then
-            local ok, r = pcall(api.Ended, OWNER)
-            if ok then reason = r end
-        end
-        route = nil
-        if routeTicker then routeTicker:Cancel() routeTicker = nil end
-        -- Arrived or cleared: give RXP its route back. Replaced: another route took over, leave it.
-        if handBack and reason ~= "replaced" then ResumeRXP() end
-        if Render then Render() end
-    end
-
-    local function WatchRoute()
-        if routeTicker then routeTicker:Cancel() end
-        routeTicker = C_Timer.NewTicker(1, function()
-            if not RouteActive() then RouteEnded() end
-        end)
-    end
-
-    local function StopRoute()
-        if not route then return end
-        if route.kind == "spf" then
-            local api = SPF()
-            if api and api.Cancel then pcall(api.Cancel, OWNER) end
-        elseif route.kind == "tomtom" then
-            if TomTom and TomTom.RemoveWaypoint and route.uid then pcall(TomTom.RemoveWaypoint, TomTom, route.uid) end
-        elseif route.kind == "native" then
-            if C_Map.ClearUserWaypoint then C_Map.ClearUserWaypoint() end
-        end
-        RouteEnded()
-    end
+    -- Routes: the shared job "route" (Routes) ----------------------------------------------
+    -- One route at a time. The job tries Shortest Path Forever, then TomTom, then the game's
+    -- map pin. When the route is over (arrived, stopped, replaced) the panel is drawn again:
+    -- its "Stop route" tab goes.
 
     local function RouteTo(spot, title)
         if not spot then return end
-        if route and route.kind ~= "spf" then StopRoute() end -- drop our old TomTom/map pin
-        local api = SPF()
-        if api then
-            local handBack = SPFOwns(RXP_OWNER) or (route and route.handBack) or false
-            local ok, started = pcall(api.NavigateRoute, OWNER, {
-                { map = spot.map, x = spot.x, y = spot.y, title = title, npc = spot.npc },
-            })
-            if ok and started then
-                route = { kind = "spf", title = title, handBack = handBack }
-                WatchRoute()
-                Render()
-                return
-            end
-        end
-        if TomTom and TomTom.AddWaypoint then
-            local uid = TomTom:AddWaypoint(spot.map, spot.x, spot.y, { title = title, from = OWNER })
-            route = { kind = "tomtom", title = title, uid = uid }
-            Render()
-            return
-        end
-        if C_Map.SetUserWaypoint and UiMapPoint then
-            C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(spot.map, spot.x, spot.y))
-            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-                C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-            end
-            route = { kind = "native", title = title }
-            WatchRoute()
-            Render()
-        end
+        Routes.Start({ map = spot.map, x = spot.x, y = spot.y, title = title, npc = spot.npc },
+            panelsHandle:Guard(function() Render() end))
+        Render()
     end
 
     -- Where the entry's next action is: the chain's first quest giver, or its turn-in if that
@@ -659,11 +507,11 @@ AE:ModulePart("rxp", function(ns, mod)
         local start = entry.chain[1]
         if inLog[start] then
             if Q.IsComplete and Q.IsComplete(start) then
-                return Spots(QuestField(start, "finishedBy")), "turn in"
+                return QD.Ends(start), "turn in"
             end
             return {}, "in log"
         end
-        return Spots(QuestField(start, "startedBy")), "pick up"
+        return QD.Starts(start), "pick up"
     end
 
     local function Describe(entry, inLog)
@@ -703,9 +551,7 @@ AE:ModulePart("rxp", function(ns, mod)
             local zone = ZoneName(spot.map)
             if zone then place = place .. "|cff999999, " .. zone .. "|r" end
         else
-            local by = QuestField(start, "startedBy")
-            local item = type(by) == "table" and type(by[3]) == "table" and by[3][1]
-            local itemName = item and (ItemField(item, "name") or (GetItemInfo and GetItemInfo(item)))
+            local itemName = QD.StartItem(start)
             place = itemName and ("|cff999999from item |r" .. GuideColor("RXP_LOOT_") .. itemName .. "|r")
                 or "|cff999999location unknown|r"
         end
@@ -789,62 +635,57 @@ AE:ModulePart("rxp", function(ns, mod)
         for _, r in ipairs(nextGuides.quests) do add(r.id, r.guide, r.step, r.tag) end
     end
 
-    -- Every quest before `id` in its chains (all branches), from Questie. Quest data never changes.
+    -- Every quest before `id` in its chains (all branches). Quest data never changes.
     local ancestors = {}
     local function Ancestors(id)
         if ancestors[id] then return ancestors[id] end
         local set = {}
         local function walk(q, depth)
             if depth > 40 then return end
-            for _, field in ipairs({ "preQuestGroup", "preQuestSingle" }) do
-                local list = QuestField(q, field)
-                if type(list) == "table" then
-                    for _, p in ipairs(list) do
-                        p = type(p) == "number" and math.abs(p)
-                        if p and not set[p] then
-                            set[p] = true
-                            walk(p, depth + 1)
-                        end
-                    end
+            local all, any = QD.Before(q)
+            for _, p in ipairs(all) do
+                if not set[p] then
+                    set[p] = true
+                    walk(p, depth + 1)
+                end
+            end
+            for _, p in ipairs(any) do
+                if not set[p] then
+                    set[p] = true
+                    walk(p, depth + 1)
                 end
             end
         end
         walk(id, 0)
-        if questieDB then ancestors[id] = set end
+        if QD.Ready() then ancestors[id] = set end
         return set
     end
 
-    -- The other direction: quest -> quests that need it first. Questie only stores the "before"
-    -- side, so this reads every quest's preQuestGroup/preQuestSingle once, a few hundred per frame
-    -- (out of combat) so it doesn't stutter. nil until done.
+    -- The other direction: quest -> quests that need it first. The quest data only has the
+    -- "before" side, so this reads every quest once, a few hundred per frame (out of combat) so
+    -- it doesn't stutter. nil until done.
     local followers
     local function BuildFollowers()
-        local all = questieDB and questieDB.QuestPointers
-        if followers or type(all) ~= "table" then return false end
-        local ids = {}
-        for id in pairs(all) do
-            if type(id) == "number" then ids[#ids + 1] = id end
-        end
+        local ids = not followers and QD.All()
+        if not ids then return false end
         local index, i = {}, 0
-        C_Timer.NewTicker(0.02, function(ticker)
+        local function add(q, list)
+            for _, p in ipairs(list) do
+                if p ~= q then
+                    local t = index[p]
+                    if not t then t = {}; index[p] = t end
+                    t[#t + 1] = q
+                end
+            end
+        end
+        panelsHandle:Ticker(0.02, function(ticker)
             if InCombatLockdown() then return end
             local stop = math.min(i + 300, #ids)
             while i < stop do
                 i = i + 1
-                local q = ids[i]
-                for _, field in ipairs({ "preQuestGroup", "preQuestSingle" }) do
-                    local list = QuestField(q, field)
-                    if type(list) == "table" then
-                        for _, p in ipairs(list) do
-                            p = type(p) == "number" and math.abs(p)
-                            if p and p ~= q then
-                                local t = index[p]
-                                if not t then t = {}; index[p] = t end
-                                t[#t + 1] = q
-                            end
-                        end
-                    end
-                end
+                local all, any = QD.Before(ids[i])
+                add(ids[i], all)
+                add(ids[i], any)
             end
             if i >= #ids then
                 ticker:Cancel()
@@ -1014,7 +855,7 @@ AE:ModulePart("rxp", function(ns, mod)
             end
         end
         local i = 0
-        C_Timer.NewTicker(0.3, function(ticker)
+        panelsHandle:Ticker(0.3, function(ticker)
             if InCombatLockdown() then return end
             i = i + 1
             local t = todo[i]
@@ -1094,7 +935,7 @@ AE:ModulePart("rxp", function(ns, mod)
                 Q.SetAbandonQuest()
                 Q.AbandonQuest()
             end
-            C_Timer.After(0.2, nextOne)
+            panelsHandle:After(0.2, nextOne)
         end
         nextOne()
     end
@@ -1431,20 +1272,15 @@ AE:ModulePart("rxp", function(ns, mod)
         if visiting[id] then return 0 end
         visiting[id] = true
         local deepest = 0
-        for _, field in ipairs({ "preQuestGroup", "preQuestSingle" }) do
-            local list = QuestField(id, field)
-            if type(list) == "table" then
-                for _, p in ipairs(list) do
-                    p = type(p) == "number" and math.abs(p)
-                    if p and p ~= id then
-                        local d = Depth(p) + 1
-                        if d > deepest then deepest = d end
-                    end
-                end
-            end
+        local all, any = QD.Before(id)
+        for _, p in ipairs(all) do
+            if p ~= id then deepest = math.max(deepest, Depth(p) + 1) end
+        end
+        for _, p in ipairs(any) do
+            if p ~= id then deepest = math.max(deepest, Depth(p) + 1) end
         end
         visiting[id] = nil
-        if questieDB then depthOf[id] = deepest end
+        if QD.Ready() then depthOf[id] = deepest end
         return deepest
     end
 
@@ -1453,7 +1289,7 @@ AE:ModulePart("rxp", function(ns, mod)
         table.sort(list, function(a, b)
             local da, db_ = Depth(a), Depth(b)
             if da ~= db_ then return da < db_ end
-            local la, lb = QuestField(a, "questLevel") or 0, QuestField(b, "questLevel") or 0
+            local la, lb = QD.Level(a) or 0, QD.Level(b) or 0
             if la ~= lb then return la < lb end
             return a < b
         end)
@@ -1592,7 +1428,7 @@ AE:ModulePart("rxp", function(ns, mod)
         local hints = {}
         if row.spot then hints[#hints + 1] = "Click: route to it" end
         hints[#hints + 1] = "Right-click: open quest details"
-        if SlashCmdList.ALMANAC then hints[#hints + 1] = "Middle-click: open chain in Almanac" end
+        if shared.Chain then hints[#hints + 1] = shared.Chain.hint end
         hints[#hints + 1] = "Circle: skip in the guide, or hide until the step changes"
         TipHints(hints)
         GameTooltip:Show()
@@ -1627,7 +1463,7 @@ AE:ModulePart("rxp", function(ns, mod)
         TipChain(DoneBefore(entry.id), rest, { [entry.id] = " |cff999999(this quest)|r" })
 
         local hints = { "Click: abandon (asks first)", "Right-click: open quest details" }
-        if SlashCmdList.ALMANAC then hints[#hints + 1] = "Middle-click: open chain in Almanac" end
+        if shared.Chain then hints[#hints + 1] = shared.Chain.hint end
         hints[#hints + 1] = "Circle: keep this quest"
         TipHints(hints)
         GameTooltip:Show()
@@ -1649,44 +1485,14 @@ AE:ModulePart("rxp", function(ns, mod)
         return line1, line2, ORPHAN_ICON, false, nil
     end
 
-    -- Almanac ---------------------------------------------------------------------
-    -- Middle-click on a missing quest opens Almanac on that quest's whole chain. Almanac has no
-    -- public call for it, so this opens its window and asks its quest page (AlmanacFrame.quests)
-    -- what a click on the quest in a zone list does: show the chain.
+    -- Quest chains ------------------------------------------------------------------
+    -- Middle-click on a row opens the quest's whole chain, when an integration offers that.
+    -- It sets shared.Chain = { Open = function(questID) end, hint = "Middle-click: ..." };
+    -- the module's integration for Almanac does.
 
-    local function OpenAlmanacChain(id)
-        if not (SlashCmdList.ALMANAC and type(id) == "number") then return end
-        local frame = _G.AlmanacFrame
-        if not (frame and frame:IsShown()) then SlashCmdList.ALMANAC("") end -- "" opens it when closed
-        frame = _G.AlmanacFrame
-        if not frame then return end
-        if frame.mode ~= "quests" and frame.tabs and frame.tabs.quests then frame.tabs.quests:Click() end
-
-        local tries = 0
-        local function try()
-            local page = frame.quests
-            if not (frame:IsShown() and page and type(page.QuestClicked) == "function") then return end
-            if page.kind == "chain" and page.chain and type(page.chain.quests) == "table"
-                and tContains(page.chain.quests, id) then
-                return -- already showing it
-            end
-            local kind = page.kind
-            page.kind = "zone" -- from a zone list, a click on a chain quest shows its chain
-            pcall(page.QuestClicked, page, id)
-            if page.kind == "chain" then
-                if page.OnNavigate then pcall(page.OnNavigate, page) end
-                return
-            end
-            page.kind = kind
-            tries = tries + 1
-            -- "Reading the quest database..." means the chains are not built yet: wait for them.
-            if frame.problem and frame.problem:IsShown() and tries < 30 then
-                C_Timer.After(0.5, try)
-            else
-                SlashCmdList.ALMANAC(QuestName(id)) -- not part of a chain Almanac knows: find it by name
-            end
-        end
-        try()
+    local function OpenChain(id)
+        local chain = shared.Chain
+        if chain and type(id) == "number" then chain.Open(id) end
     end
 
     -- Right-click: the game's quest details (map quest log page with XP and rewards), the way
@@ -1731,7 +1537,7 @@ AE:ModulePart("rxp", function(ns, mod)
         return {
             click = function(row, button)
                 if button == "MiddleButton" then
-                    OpenAlmanacChain(row.entry.id)
+                    OpenChain(row.entry.id)
                 elseif button == "RightButton" then
                     OpenEntryDetails(row.entry)
                 elseif row.spot then
@@ -1746,11 +1552,12 @@ AE:ModulePart("rxp", function(ns, mod)
             tooltip = RowTooltip,
             skipTitle = "Skip",
             skipText = "Skips this quest in the guide if possible. Otherwise, hides the row until the step changes.",
-            action = StopRoute,
+            action = function() Routes.Stop() end,
             actionTooltip = function()
                 GameTooltip:AddLine("Stop route", 1, 1, 1)
-                if route and route.title then GameTooltip:AddLine("To " .. route.title, 0.9, 0.9, 0.9) end
-                if route and route.handBack then GameTooltip:AddLine("The guide's route resumes after you stop this route.", 0.6, 0.6, 0.6) end
+                local title = Routes.Title()
+                if title then GameTooltip:AddLine("To " .. title, 0.9, 0.9, 0.9) end
+                if Routes.HandsBack() then GameTooltip:AddLine("The guide's route resumes after you stop this route.", 0.6, 0.6, 0.6) end
             end,
         }
     end
@@ -1764,7 +1571,7 @@ AE:ModulePart("rxp", function(ns, mod)
         unneededPanel = NewPanel("AllExtensionsRXPUnneeded", {
             click = function(row, button)
                 if button == "MiddleButton" then
-                    OpenAlmanacChain(row.entry.id)
+                    OpenChain(row.entry.id)
                 elseif button == "RightButton" then
                     OpenQuestDetails(row.entry.id)
                 else
@@ -1790,7 +1597,7 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Draws the missing-quest and unavailable-quest panels (route changes redraw them too).
     function Render(inLog)
         EnsurePanels()
-        if not inLog and (#entries > 0 or #unavailable > 0 or route) then inLog = select(2, QuestLogIds()) end
+        if not inLog and (#entries > 0 or #unavailable > 0 or Routes.Active()) then inLog = select(2, QuestLogIds()) end
         local function describe(entry)
             local line1, line2, spot, action = Describe(entry, inLog)
             local icon = action == "turn in" and "Interface\\GossipFrame\\ActiveQuestIcon"
@@ -1799,9 +1606,9 @@ AE:ModulePart("rxp", function(ns, mod)
         end
         local suffix = demo and " - demo" or ""
 
-        local routing = RouteActive()
+        local routing = Routes.Active()
         local tabText
-        if not PanelOn("showMissing") then
+        if not shown.missing then
             tabText = nil -- hidden
         elseif #entries > 0 then
             tabText = (#entries == 1 and "Missing quest" or ("Missing quests (" .. #entries .. ")")) .. suffix
@@ -1810,7 +1617,7 @@ AE:ModulePart("rxp", function(ns, mod)
         end
         Draw(missingPanel, tabText, routing and "Stop route" or nil, entries, describe)
 
-        local n = PanelOn("showUnavailable") and #unavailable or 0
+        local n = shown.unavailable and #unavailable or 0
         tabText = n > 0 and ((n == 1 and "Unavailable quest" or ("Unavailable quests (" .. n .. ")")) .. suffix) or nil
         Draw(unavailablePanel, tabText, nil, unavailable, describe)
     end
@@ -1826,7 +1633,7 @@ AE:ModulePart("rxp", function(ns, mod)
         wipe(unneeded)
         local guide = RXP and RXP.currentGuide
         local steps = guide and guide.steps
-        if not PanelOn("showUnneeded") or not (db and steps and Q and Q.GetLogIndexForQuestID)
+        if not shown.unneeded or not (db and steps and Q and Q.GetLogIndexForQuestID)
             or RXP.isHidden or guide.empty or IsSideGuide(guide) then
             RenderUnneeded()
             return
@@ -1884,7 +1691,7 @@ AE:ModulePart("rxp", function(ns, mod)
         local function done() return best and #best.chain == 3 and lowPlaced end
         local function considerLow(id)
             if lowPlaced or not ForMe(id) or not NeedsLevel(id) then return end
-            lowPlaced = #Spots(QuestField(id, "startedBy")) > 0
+            lowPlaced = #QD.Starts(id) > 0
             if lowPlaced or not low then low = { id = id, chain = { id } } end
         end
         pretendNothingDone = true
@@ -1898,7 +1705,7 @@ AE:ModulePart("rxp", function(ns, mod)
                         if ForMe(id) then
                             if not (best and #best.chain == 3) then
                                 local chain = Chain(id, {}, memo, {})
-                                if #chain >= 3 and #Spots(QuestField(chain[1], "startedBy")) > 0
+                                if #chain >= 3 and #QD.Starts(chain[1]) > 0
                                     and (not best or #chain < #best.chain) then
                                     best = { id = id, chain = chain }
                                 end
@@ -1939,14 +1746,14 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Puts an entry on its panel, if that panel is on.
     local function Place(entry, inLog)
         if Unavailable(entry, inLog) then
-            if PanelOn("showUnavailable") then unavailable[#unavailable + 1] = entry end
-        elseif PanelOn("showMissing") then
+            if shown.unavailable then unavailable[#unavailable + 1] = entry end
+        elseif shown.missing then
             entries[#entries + 1] = entry
         end
     end
 
     function CheckMissing()
-        if not (PanelOn("showMissing") or PanelOn("showUnavailable")) then
+        if not (shown.missing or shown.unavailable) then
             wipe(entries)
             wipe(unavailable)
             Render()
@@ -2032,19 +1839,12 @@ AE:ModulePart("rxp", function(ns, mod)
         if checkPending then return end
         checkPending = true
         -- Wait a moment: right after a turn-in the game may not report the quest as completed yet.
-        C_Timer.After(delay or 1.5, function()
+        panelsHandle:After(delay or 1.5, function()
             checkPending = false
             CheckMissing()
             CheckUnneeded()
         end)
     end
-
-    -- Options: the rows of the RestedXP tab ---------------------------------------------
-    -- For these settings nil means on.
-
-    local function IsOn(key) return db[key] ~= false end
-
-    local function QuestieLoaded() return QuestieLoader ~= nil end
 
     local function PanelsChanged()
         CheckMissing()
@@ -2056,101 +1856,16 @@ AE:ModulePart("rxp", function(ns, mod)
         wipe(db.pinned)
         wipe(db.focusHidden)
         wipe(db.keep)
-        Apply(db.focused and true or false)
-        CheckUnneeded()
+        Apply(focusOn)
+        if panelsHandle then CheckUnneeded() end
     end
-
-    local function PanelRow(key, label, desc, tip, indent)
-        return {
-            kind = "toggle", label = label, desc = desc, tip = tip, indent = indent,
-            get = function() return IsOn(key) end,
-            set = function(on)
-                db[key] = on
-                PanelsChanged()
-            end,
-            enabled = indent and function() return IsOn("panels") end or nil,
-        }
-    end
-
-    mod:AddGroup("Quest tracker", {
-        {
-            kind = "toggle", label = "Track only step quests",
-            desc = "The quest tracker follows the guide's current steps.",
-            tip = "Same as /ae rxp focus. In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked.",
-            get = function() return db.focused and true or false end,
-            set = function(on) SetFocus(on) end,
-        },
-        {
-            kind = "action", label = "Reset quest choices", button = "Reset",
-            desc = "Forgets which quests you chose to track, untrack or keep.",
-            run = ResetChoices,
-        },
-    })
-
-    mod:AddGroup("Panels under the guide window", {
-        PanelRow("panels", "Show guide panels", "Shows the panels you turned on under the guide window."),
-        PanelRow("showMissing", "Missing quests", "Lists step quests missing from your quest log, except those in Unavailable quests.",
-            "Each row shows earlier quests still to do and your next action. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.", true),
-        PanelRow("showUnavailable", "Unavailable quests", "Lists step quests that need a higher level for the next quest you pick up.",
-            "Each row shows the level you need for the next quest. Click a row with a known location to route there. The row goes away when you reach the level it shows.", true),
-        PanelRow("showUnneeded", "Quests not needed", "Lists quests in your quest log that the guide doesn't need later.",
-            "Finished quests and dungeon quests stay off this list. Click a row to abandon its quest or its circle to keep it. Abandon and \"Abandon all\" ask first.", true),
-    })
-
-    mod:AddGroup("Quests the guide needs later", {
-        {
-            kind = "toggle", label = "Mark quests needed later",
-            desc = "Shows which guide and step need a quest or its chain.",
-            tip = "Look for marks in NPC quest lists, quest details, Questie tooltips and Almanac. They cover the current and later guides in the same group. In a side guide, they follow the leveling guide you'll return to.",
-            get = function() return IsOn("markAhead") end,
-            set = function(on)
-                db.markAhead = on
-                if ns.Ahead then ns.Ahead.Refresh() end
-            end,
-        },
-        {
-            kind = "toggle", indent = true, label = "Questie's map icons",
-            desc = "Marks Questie's map \"!\" icons for quests needed later.",
-            get = function() return IsOn("aheadMapBadge") end,
-            set = function(on)
-                db.aheadMapBadge = on
-                if ns.Ahead then ns.Ahead.Refresh() end
-            end,
-            enabled = function() return IsOn("markAhead") and QuestieLoaded() end,
-        },
-        {
-            kind = "toggle", indent = true, label = "Questie's minimap icons",
-            desc = "Marks Questie's minimap \"!\" icons for quests needed later.",
-            get = function() return IsOn("aheadMinimapBadge") end,
-            set = function(on)
-                db.aheadMinimapBadge = on
-                if ns.Ahead then ns.Ahead.Refresh() end
-            end,
-            enabled = function() return IsOn("markAhead") and QuestieLoaded() end,
-        },
-    })
-
-    mod:AddGroup("Map", {
-        {
-            kind = "toggle", label = "Hide lower-level quest icons",
-            desc = "Hides Questie's \"!\" icons for lower-level quests the guide doesn't need later.",
-            tip = "The filter covers the map and minimap. It leaves icons for dungeon quests and quests whose chains the guide needs later. With Almanac loaded, middle-click a Questie quest icon to open its chain, even with this filter off.",
-            get = function() return IsOn("hideLowMap") end,
-            set = function(on)
-                db.hideLowMap = on
-                if ns.MapFilter then ns.MapFilter.Refresh() end
-            end,
-            enabled = QuestieLoaded,
-        },
-    })
 
     -- Shared with GuideAhead.lua ----------------------------------------------------
 
     ns.DB = function() return db end
-    ns.HasQuestie = function() return questieDB ~= nil end
+    ns.HasQuestData = QD.Ready
     ns.ResolveId = ResolveId
     ns.QuestDone = QuestDone
-    ns.QuestField = QuestField
     ns.QuestName = QuestName
     ns.LevelPrefix = LevelPrefix
     ns.LevelName = LevelName
@@ -2168,10 +1883,7 @@ AE:ModulePart("rxp", function(ns, mod)
     ns.BACKDROP = BACKDROP
 
     -- Shared with Resync.lua (in `git stash`, "RestedXP skip ahead"; kept so it drops back in)
-    ns.BaseXP = function(id) -- Questie's XP for the quest before level scaling, or nil
-        local row = questXP and type(questXP.db) == "table" and questXP.db[id]
-        return type(row) == "table" and tonumber(row[2]) or nil
-    end
+    ns.BaseXP = QD.BaseXP -- the quest's XP before level scaling, or nil
     ns.Chain = Chain
     ns.ZoneName = ZoneName
     ns.QuestLogIds = QuestLogIds
@@ -2181,7 +1893,7 @@ AE:ModulePart("rxp", function(ns, mod)
     ns.Describe = Describe
     ns.RouteTo = RouteTo
     ns.OpenEntryDetails = OpenEntryDetails
-    ns.OpenAlmanacChain = OpenAlmanacChain
+    ns.OpenChain = OpenChain
     ns.UiError = UiError
     ns.DoneBefore = DoneBefore
     ns.TipQuest = TipQuest
@@ -2191,121 +1903,172 @@ AE:ModulePart("rxp", function(ns, mod)
     ns.TipHints = TipHints
     ns.TipChain = TipChain
     ns.TIP_XP = TIP_XP
-    ns.PanelOn = PanelOn
-    ns.CheckUnneeded = function() if CheckUnneeded then CheckUnneeded() end end
     ns.EnsurePanels = EnsurePanels
     ns.NewPanel = NewPanel
     ns.Draw = Draw
 
-    -- Events -------------------------------------------------------------------
+    -- What the integrations get: M.shared -------------------------------------------
+    -- Next to these: shared.Tracker and shared.Chain (above), shared.Legacy (the top of this
+    -- file) and shared.Ahead (GuideAhead.lua).
 
-    local f = CreateFrame("Frame")
-    f:RegisterEvent("PLAYER_LOGIN")
-    f:RegisterEvent("QUEST_ACCEPTED")
-    f:RegisterEvent("QUEST_REMOVED")
-    f:RegisterEvent("QUEST_TURNED_IN")
-    f:RegisterEvent("QUEST_WATCH_UPDATE")
-    f:RegisterEvent("PLAYER_LEVEL_UP")
-    f:SetScript("OnEvent", function(_, event, arg1, arg2)
-        if event == "PLAYER_LOGIN" then
-            if Q and Q.AddQuestWatch then
-                hooksecurefunc(Q, "AddQuestWatch", OnManualAdd)
-                hooksecurefunc(Q, "RemoveQuestWatch", OnManualRemove)
-            end
+    shared.QuestName = QuestName
+    shared.LevelPrefix = LevelPrefix
+    shared.LevelName = LevelName
+    shared.QuestDone = QuestDone
+    shared.IsDungeonQuest = IsDungeonQuest
+    shared.Accent = Accent
 
-            -- Questie's tracker "Untrack" skips the native call when the native watch is already off.
-            local ok, tracker = pcall(function()
-                return QuestieLoader and QuestieLoader:ImportModule("QuestieTracker")
-            end)
-            if ok and type(tracker) == "table" then
-                questieTracker = tracker
-                if tracker.UntrackQuestId then
-                    hooksecurefunc(tracker, "UntrackQuestId", function(_, id) OnManualRemove(id) end)
+    -- Features ---------------------------------------------------------------------
+    -- Everything of this module is kept per character, as it always was.
+
+    -- Your own tracking choices: remembered in both modes, so this part has no switch.
+    M:Feature({
+        id = "choices",
+        base = true,
+        start = function(f)
+            trackerHandle = f
+            f:OnLogin(function()
+                loggedIn = true
+                if Q and Q.AddQuestWatch then
+                    f:Hook(Q, "AddQuestWatch", OnManualAdd)
+                    f:Hook(Q, "RemoveQuestWatch", OnManualRemove)
                 end
-            end
-
-            if RXP and type(RXP.SetStep) == "function" then
-                -- RXP rebuilds its active step list in SetStep (step change, sticky step done, guide loaded).
-                hooksecurefunc(RXP, "SetStep", function()
-                    wipe(dismissed)
-                    GuideChanged() -- LoadGuide sets currentGuide, then calls SetStep
-                    ScheduleRefocus()
-                    ScheduleCheck()
-                end)
-            end
-            if RXP and type(RXP.UpdateStepCompletion) == "function" then
-                -- Clicking one of RXP's skip circles only flags the element; RXP's update tick then
-                -- runs UpdateStepCompletion, which moves on (SetStep) once the whole step is done.
-                -- Hooking it catches single skipped elements too.
-                hooksecurefunc(RXP, "UpdateStepCompletion", function()
-                    ScheduleCheck(0.5)
-                end)
-            end
-
-            questieDB = (RXP and RXP.questieDB) or (QuestieLoader and select(2, pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieDB")))
-            if type(questieDB) ~= "table" then questieDB = nil end
-            if QuestieLoader then
-                local okZ, z = pcall(QuestieLoader.ImportModule, QuestieLoader, "ZoneDB")
-                if okZ and type(z) == "table" then zoneDB = z end
-                local okX, x = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestXP")
-                if okX and type(x) == "table" then questXP = x end
-            end
-            -- Follow-up index for the not-needed tooltips, once Questie has its quest list
-            -- (it loads after login); tries for up to two minutes.
-            local tries = 0
-            local function StartFollowers()
-                tries = tries + 1
-                if questieDB and not BuildFollowers() and tries < 24 then C_Timer.After(5, StartFollowers) end
-            end
-            C_Timer.After(5, StartFollowers)
-            -- Earlier guides' quests, once RXP has loaded the current guide (tries for two minutes).
-            local guideTries = 0
-            local function StartGuideIndex()
-                guideTries = guideTries + 1
-                if not IndexEarlierGuides() and guideTries < 24 then C_Timer.After(5, StartGuideIndex) end
-            end
-            C_Timer.After(8, StartGuideIndex)
-
-            ScheduleRefocus(3)
-            ScheduleCheck(6)
-        elseif event == "QUEST_ACCEPTED" then
-            -- Classic-style clients pass (logIndex, questID); modern ones pass (questID).
-            local id = arg2 or arg1
-            if type(id) == "number" then
-                accepted[id] = GetTime()
-                Forget(id) -- a fresh quest has no manual choice yet
-            end
-            ScheduleRefocus(1) -- after the game's own auto-watch of the new quest
-            ScheduleCheck()    -- picking up a chain quest moves the chain on
-        elseif event == "QUEST_WATCH_UPDATE" then
-            -- An objective moved: the game may auto-watch the quest now. That is not a manual
-            -- choice either (it pinned Hillsbrad quests into focus mode for good).
-            if type(arg1) == "number" then accepted[arg1] = GetTime() end
-            ScheduleRefocus(1)
-        elseif event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
-            if type(arg1) == "number" then
-                Forget(arg1)
-                if db then db.keep[arg1] = nil end
-            end
-            ScheduleCheck() -- abandoning a quest the current step needs, or a chain step done
-        elseif event == "PLAYER_LEVEL_UP" then
-            ScheduleCheck() -- a quest that needed this level can be picked up now
-        end
-    end)
-
-    -- Commands: /ae rxp <name> (Core\Core.lua has the format) ----------------------------
-
-    mod:AddCommand({
-        name = "focus", alias = { "track", "tracker" },
-        on = { "only", "steps" }, off = { "all" },
-        get = function() return db.focused and true or false end,
-        set = SetFocus,
+                if RXP and type(RXP.SetStep) == "function" then
+                    -- RXP rebuilds its active step list in SetStep (step change, sticky step done, guide loaded).
+                    f:Hook(RXP, "SetStep", function()
+                        GuideChanged() -- LoadGuide sets currentGuide, then calls SetStep
+                        ScheduleRefocus()
+                    end)
+                end
+                ScheduleRefocus(3)
+            end)
+            f:Event("QUEST_ACCEPTED", function(_, arg1, arg2)
+                -- Classic-style clients pass (logIndex, questID); modern ones pass (questID).
+                local id = arg2 or arg1
+                if type(id) == "number" then
+                    accepted[id] = GetTime()
+                    Forget(id) -- a fresh quest has no manual choice yet
+                end
+                ScheduleRefocus(1) -- after the game's own auto-watch of the new quest
+            end)
+            f:Event("QUEST_WATCH_UPDATE", function(_, id)
+                -- An objective moved: the game may auto-watch the quest now. That is not a manual
+                -- choice either (it pinned Hillsbrad quests into focus mode for good).
+                if type(id) == "number" then accepted[id] = GetTime() end
+                ScheduleRefocus(1)
+            end)
+            f:Events({ "QUEST_REMOVED", "QUEST_TURNED_IN" }, function(_, id)
+                if type(id) == "number" then
+                    Forget(id)
+                    db.keep[id] = nil
+                end
+            end)
+        end,
+        on = function() pending = false end, -- a timer that came due while the module was off is gone
     })
 
-    mod:AddCommand({ name = "reset", alias = { "forget" }, run = ResetChoices })
+    M:Feature({
+        id = "step-quests",
+        label = "Track only step quests",
+        desc = "The quest tracker follows the guide's current steps.",
+        tip = "Same as /ae rxp focus. In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked.",
+        default = was("focused") == true,
+        perCharacter = true,
+        -- At login the mode is as you left it, with your choices. Switched in the middle of a
+        -- session, it starts clean.
+        on = function()
+            if loggedIn then SetFocus(true) else focusOn = true end
+        end,
+        off = function() SetFocus(false) end,
+    })
 
-    mod:AddCommand({
-        name = "demo",
+    M:Action({
+        label = "Reset quest choices", button = "Reset",
+        desc = "Forgets which quests you chose to track, untrack or keep.",
+        run = ResetChoices,
+    })
+
+    M:Feature({
+        id = "panels",
+        label = "Show guide panels",
+        desc = "Shows the panels you turned on under the guide window.",
+        default = was("panels") ~= false,
+        perCharacter = true,
+        start = function(f)
+            panelsHandle = f
+            f:OnLogin(function()
+                if RXP and type(RXP.SetStep) == "function" then
+                    f:Hook(RXP, "SetStep", function()
+                        wipe(dismissed)
+                        ScheduleCheck()
+                    end)
+                end
+                if RXP and type(RXP.UpdateStepCompletion) == "function" then
+                    -- Clicking one of RXP's skip circles only flags the element; RXP's update tick then
+                    -- runs UpdateStepCompletion, which moves on (SetStep) once the whole step is done.
+                    -- Hooking it catches single skipped elements too.
+                    f:Hook(RXP, "UpdateStepCompletion", function() ScheduleCheck(0.5) end)
+                end
+                -- Follow-up index for the not-needed tooltips, once the quest data has its quest
+                -- list (Questie fills it after login); tries for up to two minutes.
+                local tries = 0
+                local function StartFollowers()
+                    tries = tries + 1
+                    if not BuildFollowers() and tries < 24 then f:After(5, StartFollowers) end
+                end
+                f:After(5, StartFollowers)
+                -- Earlier guides' quests, once RXP has loaded the current guide (tries for two minutes).
+                local guideTries = 0
+                local function StartGuideIndex()
+                    guideTries = guideTries + 1
+                    if not IndexEarlierGuides() and guideTries < 24 then f:After(5, StartGuideIndex) end
+                end
+                f:After(8, StartGuideIndex)
+                ScheduleCheck(6)
+            end)
+            -- Picking up a chain quest moves the chain on; abandoning a quest the current step
+            -- needs, or a chain step done; a quest that needed this level can be picked up now.
+            f:Events({ "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP" }, function() ScheduleCheck() end)
+            -- the later guides finished reading (GuideAhead.lua): "Quests not needed" waits for that
+            f:Listen("ahead-ready", CheckUnneeded)
+        end,
+        on = function() checkPending = false end,
+    })
+
+    -- One feature per panel. Before login nothing is drawn: the first check comes a few
+    -- seconds after it, when RXP has its guide.
+    local function PanelFeature(id, old, label, desc, tip)
+        local function changed(on)
+            shown[id] = on
+            if loggedIn then PanelsChanged() end
+        end
+        M:Feature({
+            id = id, needs = "panels", label = label, desc = desc, tip = tip,
+            default = was(old) ~= false,
+            perCharacter = true,
+            on = function() changed(true) end,
+            off = function() changed(false) end,
+        })
+    end
+    PanelFeature("missing", "showMissing", "Missing quests", "Lists step quests missing from your quest log, except those in Unavailable quests.",
+        "Each row shows earlier quests still to do and your next action. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.")
+    PanelFeature("unavailable", "showUnavailable", "Unavailable quests", "Lists step quests that need a higher level for the next quest you pick up.",
+        "Each row shows the level you need for the next quest. Click a row with a known location to route there. The row goes away when you reach the level it shows.")
+    PanelFeature("unneeded", "showUnneeded", "Quests not needed", "Lists quests in your quest log that the guide doesn't need later.",
+        "Finished quests and dungeon quests stay off this list. Click a row to abandon its quest or its circle to keep it. Abandon and \"Abandon all\" ask first.")
+
+    -- Commands: /ae rxp <name> (the core's Commands.lua has the format) -----------------
+
+    M:Command({
+        name = "focus", alias = { "track", "tracker" },
+        feature = "step-quests", on = { "only", "steps" }, off = { "all" },
+        summary = "Switch between step and all quests",
+    })
+
+    M:Command({ name = "reset", alias = { "forget" }, run = ResetChoices })
+
+    M:Command({
+        name = "demo", needs = "panels",
         get = function() return demo and true or false end,
         set = function(on)
             -- The fake missing rows.
@@ -2330,6 +2093,6 @@ AE:ModulePart("rxp", function(ns, mod)
     SLASH_ALLEXTENSIONS_RXPFOCUS1 = "/rxpfocus"
     SlashCmdList.ALLEXTENSIONS_RXPFOCUS = function(msg)
         msg = msg or ""
-        if not (mod:Command(msg) or mod:Command("focus " .. msg)) then AE:Open("rxp") end
+        if not (M:RunCommand(msg) or M:RunCommand("focus " .. msg)) then M:Open() end
     end
-end)
+end

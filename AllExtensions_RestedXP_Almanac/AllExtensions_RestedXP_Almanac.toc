@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: AllExtensions: RestedXP for Almanac
+## Notes: Opens a quest's chain in Almanac and marks there what the guide needs.
+## Author: Oldkisik
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Scroll_03
+## LoadOnDemand: 1
+## Dependencies: AllExtensions, Almanac
+## X-AllExtensions-API: 1
+## X-AllExtensions-Integration: almanac
+## X-AllExtensions-Module: rxp
+## X-AllExtensions-Addon: Almanac
+## X-AllExtensions-AddonTitle: Almanac
+## X-License: MIT
+## X-Website: https://github.com/AllExtensions/AllExtensions
+
+Almanac.lua

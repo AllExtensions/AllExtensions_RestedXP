@@ -9,14 +9,13 @@
 -- the route, from its saved step on, so the marks keep showing while you do a dungeon.
 --
 -- Shown in:
---   Questie's map and minimap tooltips   RXP logo on needed quests; below, each quest's guide and
---                                        step or "Not in the guide ahead"
---   Questie's "!" icons, map and minimap  RXP badge on needed quests (two options, on by default)
 --   NPC quest lists (gossip and greeting) RXP logo on needed quests, grey logo on the others;
 --                                        hover for guide and step
 --   the quest text (Accept screen)        a tab above the window
 --   the map's quest details (right pane)  a tab at the top of the pane
---   Almanac                               badge on needed rows, a line in quest and chain tooltips
+-- The module's integrations show the same answers elsewhere: on Questie's map icons and in
+-- their tooltips, and in Almanac. They ask through M.shared.Ahead and hear the signal
+-- "ahead-changed" when the answers may have changed.
 --
 -- Frames on the game's own windows: none. Every mark is our own frame parented to UIParent and
 -- only anchored to the game's frames (ItemTree found that on Forever an addon frame under a game
@@ -24,21 +23,20 @@
 -- on the game's buttons; hover is read with IsMouseOver. Frames are made and anchored out of
 -- combat only.
 --
--- Changes no file of Questie, RXP or Almanac. It uses Questie's MapIconTooltip.ShowOnTooltip,
--- the tooltip's npcAndObjectOrder/_Rebuild, HBDPins' world map pins (pin.icon.data.Type/Id),
--- the gossip ScrollBox elementData.info.questID, QuestMapFrame_GetDetailQuestID, and Almanac
--- rows' questID/chain fields. If an update renames one of them, that one mark stops showing;
--- every hook runs in pcall (errors are kept quietly: /dump AllExtensions.errors).
+-- Changes no file of RXP. It uses the gossip ScrollBox elementData.info.questID and
+-- QuestMapFrame_GetDetailQuestID. If an update renames one of them, that one mark stops
+-- showing; errors are kept quietly (/dump AllExtensions.errors).
 --
 -- Cost: each quest's answer is worked out once and kept until the step moves, a quest is turned
--- in, the later guides finish reading or a setting changes. Badges are drawn when Questie places
--- an icon, not by polling; a once-a-second sweep only compares each icon with what it was drawn for.
+-- in or the later guides finish reading.
 
-local _, AE = ...
+local ADDON, ns = ...
+local M = AllExtensions:Module(ADDON)
 
-AE:ModulePart("rxp", function(ns, mod)
+do
     local A = {}
     ns.Ahead = A
+    local index -- the handle of the feature that reads the guides (end of this file): its timers
 
     local LOGO = "Interface\\AddOns\\RXPGuides\\Textures\\rxp_logo-64"
     local GREY = { 0.6, 0.6, 0.6 }
@@ -47,14 +45,8 @@ AE:ModulePart("rxp", function(ns, mod)
 
     local function Safe(fn, ...)
         local ok, problem = pcall(fn, ...)
-        if not ok then AE.Note("rxp guide ahead", problem) end
+        if not ok then M:LogError("guide ahead", problem) end
     end
-
-    local function On()
-        local db = ns.DB()
-        return db ~= nil and db.markAhead ~= false
-    end
-
 
     local function Icon(size, grey)
         size = size or 12
@@ -117,10 +109,10 @@ AE:ModulePart("rxp", function(ns, mod)
             end
         end
         local i = 0
-        C_Timer.NewTicker(0.02, function(ticker)
+        index:Ticker(0.02, function(ticker)
             if gen ~= generation then ticker:Cancel() return end
             if InCombatLockdown() then return end
-            if not ns.HasQuestie() then -- no chains without Questie
+            if not ns.HasQuestData() then -- no chains without quest data
                 ticker:Cancel(); ready = true; Changed() return
             end
             local stop = math.min(i + 40, #ids)
@@ -169,7 +161,7 @@ AE:ModulePart("rxp", function(ns, mod)
         end)
         local read, i = { guide }, 0
         if side then read[2] = side end
-        C_Timer.NewTicker(0.3, function(ticker)
+        index:Ticker(0.3, function(ticker)
             if gen ~= generation then ticker:Cancel() return end
             if InCombatLockdown() then return end
             i = i + 1
@@ -289,9 +281,9 @@ AE:ModulePart("rxp", function(ns, mod)
     local answerGen = 1 -- bumped by Invalidate; badges remember the generation they were drawn for
 
     -- "need", ref | "no" (no later step uses it) | "reading" (later guides not read yet) |
-    -- nil (marks off, no quest, or a quest you already did).
+    -- nil (no quest, or a quest you already did).
     function A.Status(id)
-        if not On() or type(id) ~= "number" or id <= 0 then return nil end
+        if type(id) ~= "number" or id <= 0 then return nil end
         local a = answers[id]
         if not a then
             local ref = Find(id)
@@ -353,168 +345,6 @@ AE:ModulePart("rxp", function(ns, mod)
         elseif status == "reading" then
             return "|cff999999RXP  " .. READING .. "|r"
         end
-    end
-
-    -- Questie's map and minimap tooltips ----------------------------------------------
-    -- After Questie built the tooltip: put the logo on each needed quest's title and, at the bottom,
-    -- say for every quest in it where the guide uses it or that it does not. Questie redraws through
-    -- tooltip._Rebuild (Shift), so that is wrapped.
-
-    local function DecorateMapTooltip(tooltip)
-        if not On() or type(tooltip) ~= "table" then return end
-        local order = tooltip.npcAndObjectOrder
-        if type(order) ~= "table" or type(tooltip._Rebuild) ~= "function" then return end
-        if tooltip._Rebuild == tooltip.rxpAheadRebuild then return end -- already done (throttled show)
-        local list, seen = {}, {}
-        for _, quests in pairs(order) do
-            if type(quests) == "table" then
-                for _, tip in pairs(quests) do
-                    if type(tip) == "table" and type(tip.questId) == "number" and type(tip.title) == "string" then
-                        local status, ref = A.Status(tip.questId)
-                        if status == "need" and not tip.rxpAhead then
-                            tip.title = Icon(12) .. " " .. tip.title
-                            tip.rxpAhead = true
-                        end
-                        if status and not seen[tip.questId] then
-                            seen[tip.questId] = true
-                            list[#list + 1] = { id = tip.questId, status = status, ref = ref }
-                        end
-                    end
-                end
-            end
-        end
-        local almanac = SlashCmdList.ALMANAC ~= nil -- MapFilter.lua: middle-click opens the chain there
-        if #list == 0 and not almanac then return end
-        -- Needed first, by where they come up; then the others by name.
-        table.sort(list, function(a, b)
-            if (a.ref ~= nil) ~= (b.ref ~= nil) then return a.ref ~= nil end
-            if a.ref then return a.ref.rank < b.ref.rank end
-            return ns.QuestName(a.id) < ns.QuestName(b.id)
-        end)
-        local rebuild = tooltip._Rebuild
-        local function Rebuild(self, ...)
-            rebuild(self, ...)
-            Safe(function()
-                self:AddLine(" ")
-                for _, q in ipairs(list) do
-                    local name = ns.LevelPrefix(q.id) .. ns.QuestName(q.id)
-                    if q.status == "need" then
-                        self:AddDoubleLine(Icon(12) .. " " .. name, Where(q.ref), 1, 1, 1, 0.9, 0.9, 0.9)
-                        if q.ref.via then
-                            self:AddLine("    Leads to " .. ns.LevelName(q.ref.via), GREY[1], GREY[2], GREY[3])
-                        end
-                    else
-                        self:AddDoubleLine(Icon(12, true) .. " " .. name, q.status == "no" and NOT_USED or READING,
-                            0.75, 0.75, 0.75, GREY[1], GREY[2], GREY[3])
-                    end
-                end
-                if almanac then
-                    self:AddLine("Middle-click: open chain in Almanac", GREY[1], GREY[2], GREY[3])
-                end
-            end)
-        end
-        tooltip._Rebuild = Rebuild
-        tooltip.rxpAheadRebuild = Rebuild
-        -- Draw it again the way Questie does on a modifier key.
-        local owner = tooltip:GetOwner()
-        tooltip:Hide()
-        tooltip:ClearLines()
-        if owner then tooltip:SetOwner(owner, "ANCHOR_CURSOR") end
-        tooltip:_Rebuild()
-        tooltip:SetFrameStrata("TOOLTIP")
-        tooltip:Show()
-    end
-
-    -- Badges on Questie's "!" icons, world map and minimap ------------------------------------
-    -- Questie's icons are Questie's frames (not the game's), so a texture on them is fine. A badge is
-    -- decided when Questie places the icon (HBDPins Add*IconMap, the icon already has its data) and
-    -- again only when the answers change (Invalidate). It is anchored once, so it scales with the
-    -- icon, and as the icon's child it hides with it. Its alpha follows the icon's own texture alpha
-    -- (Questie fades minimap icons by distance) through a hook on that texture's SetVertexColor.
-    -- A light sweep (once a second) catches icons placed some other way; it is a compare per icon.
-
-    local HBDPins
-    local known = setmetatable({}, { __mode = "k" }) -- every Questie icon seen
-
-    local function BadgeWanted(icon)
-        local data = icon.data
-        if not (data and data.Type == "available") then return false end
-        local db = ns.DB()
-        if not (On() and db) then return false end
-        if icon.miniMapIcon then
-            if db.aheadMinimapBadge == false then return false end
-        elseif db.aheadMapBadge == false then
-            return false
-        end
-        return A.Lookup(data.Id) ~= nil
-    end
-
-    local function FollowAlpha(texture, _, _, _, a)
-        local b = texture.rxpAheadBadge
-        if b then b:SetAlpha(a or 1) end
-    end
-
-    local function BadgeIcon(icon)
-        if type(icon) ~= "table" or not icon.texture then return end
-        known[icon] = true
-        if icon.rxpAheadGen == answerGen and icon.rxpAheadData == icon.data then return end
-        icon.rxpAheadGen, icon.rxpAheadData = answerGen, icon.data
-        local b = icon.rxpAheadBadge
-        if not BadgeWanted(icon) then
-            if b then b:Hide() end
-            return
-        end
-        if not b then
-            b = icon:CreateTexture(nil, "OVERLAY", nil, 7)
-            b:SetTexture(LOGO)
-            -- The icon's lower right quarter, a little past its edge: scales with the icon.
-            b:SetPoint("TOPLEFT", icon, "CENTER", 0, 0)
-            b:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 2, -2)
-            icon.rxpAheadBadge = b
-            icon.texture.rxpAheadBadge = b
-            hooksecurefunc(icon.texture, "SetVertexColor", FollowAlpha)
-        end
-        b:SetAlpha(icon.texture.a or 1)
-        b:Show()
-    end
-
-    -- After Invalidate: every icon seen gets its badge decided again.
-    local function RebadgeAll()
-        for icon in pairs(known) do BadgeIcon(icon) end
-    end
-
-    -- The safety net: icons on the open world map and on the minimap.
-    local function SweepBadges(mapShown)
-        if not HBDPins then return end
-        if mapShown then
-            local provider = HBDPins.worldmapProvider
-            local map = provider and provider.GetMap and provider:GetMap()
-            if map and map.EnumeratePinsByTemplate then
-                for pin in map:EnumeratePinsByTemplate(HBDPins.worldmapPinTemplate) do
-                    if pin.icon then BadgeIcon(pin.icon) end
-                end
-            end
-        end
-        for icon in pairs(HBDPins.activeMinimapPins or {}) do BadgeIcon(icon) end
-    end
-
-    local function HookQuestie()
-        if not QuestieLoader then return false end
-        local ok, tip = pcall(QuestieLoader.ImportModule, QuestieLoader, "MapIconTooltip")
-        if not (ok and type(tip) == "table" and type(tip.ShowOnTooltip) == "function") then return false end
-        hooksecurefunc(tip, "ShowOnTooltip", function(_, tooltip) Safe(DecorateMapTooltip, tooltip) end)
-        local okP, pins = pcall(QuestieLoader.ImportModule, QuestieLoader, "HBDPins")
-        if okP and type(pins) == "table" then
-            HBDPins = pins
-            for _, name in ipairs({ "AddWorldMapIconMap", "AddMinimapIconMap" }) do
-                if type(pins[name]) == "function" then
-                    hooksecurefunc(pins, name, function(_, ref, icon)
-                        if ref == Questie then Safe(BadgeIcon, icon) end
-                    end)
-                end
-            end
-        end
-        return true
     end
 
     -- Our frames over the game's windows ------------------------------------------------
@@ -611,7 +441,7 @@ AE:ModulePart("rxp", function(ns, mod)
         if offerTab then
             local panel = QuestFrameDetailPanel
             local id = GetQuestID and GetQuestID()
-            if On() and panel and panel:IsVisible() and type(id) == "number" and id > 0 then
+            if panel and panel:IsVisible() and type(id) == "number" and id > 0 then
                 ShowTab(offerTab, QuestFrame, id)
             else
                 offerTab:Hide()
@@ -620,7 +450,7 @@ AE:ModulePart("rxp", function(ns, mod)
         if mapTab then
             local d = QuestMapFrame.DetailsFrame
             local id = d:IsVisible() and DetailQuestID()
-            if On() and id then
+            if id then
                 -- Right of the Back button, if the pane has one.
                 local back = d.BackFrame and d.BackFrame.BackButton or d.BackButton
                 local room = (d:GetWidth() or 300) - 12
@@ -729,7 +559,7 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Hides overlays whose button went away and shows the tooltip of the one under the mouse.
     local function UpdateOverlays()
         for button, o in pairs(used) do
-            if not (On() and button:IsVisible()) then Release(button) end
+            if not button:IsVisible() then Release(button) end
         end
         local over
         for button, o in pairs(used) do
@@ -747,228 +577,135 @@ AE:ModulePart("rxp", function(ns, mod)
         end
     end
 
-    -- Almanac ---------------------------------------------------------------------------
-
-    local function InAlmanac(frame)
-        local window = _G.AlmanacFrame
-        local f = frame
-        while window and f do
-            if f == window then return true end
-            f = f.GetParent and f:GetParent() or nil
-        end
-        return false
-    end
-
-    local function TooltipHasMark(tooltip)
-        local name = tooltip:GetName()
-        for i = 1, tooltip:NumLines() do
-            local line = _G[name .. "TextLeft" .. i]
-            local text = line and line:GetText()
-            if text and text:find("rxp_logo", 1, true) then return true end
-        end
-        return false
-    end
-
-    local function AlmanacTooltip(tooltip)
-        if not On() then return end
-        local owner = tooltip:GetOwner()
-        if type(owner) ~= "table" or not InAlmanac(owner) or TooltipHasMark(tooltip) then return end
-        if type(owner.questID) == "number" then
-            local status, ref = A.Status(owner.questID)
-            if not status then return end
-            AddStatusLines(tooltip, status, ref)
-            tooltip:Show()
-        elseif type(owner.chain) == "table" and type(owner.chain.quests) == "table" then
-            local count, first, open = 0, nil, 0
-            for _, q in ipairs(owner.chain.quests) do
-                local ref = A.Lookup(q)
-                if ref then
-                    count = count + 1
-                    if not first or ref.rank < first.rank then first = ref end
-                elseif not ns.QuestDone(q) then
-                    open = open + 1
-                end
-            end
-            if count > 0 then
-                tooltip:AddLine(Icon(12) .. " " .. ns.Accent() .. "RXP|r  " .. count .. (count == 1 and " quest" or " quests")
-                    .. " of this chain ahead, first at " .. Where(first), 0.9, 0.9, 0.9)
-            elseif open > 0 then
-                tooltip:AddLine(Icon(12, true) .. " RXP  " .. (ready and "None of this chain is in the guide ahead" or READING),
-                    GREY[1], GREY[2], GREY[3])
-            else
-                return
-            end
-            tooltip:Show()
-        end
-    end
-
-    -- Badges on Almanac's quest rows (Almanac's frames), over the corner of the row's state icon.
-    -- A row is drawn again only when its quest or the answers changed; the badge is the row's child,
-    -- so it hides with the row.
-    local almanacRows = setmetatable({}, { __mode = "k" })
-
-    local function MarkAlmanacRow(row)
-        local id = row.questID
-        if row.rxpAheadQuest == id and row.rxpAheadGen == answerGen then return end
-        row.rxpAheadQuest, row.rxpAheadGen = id, answerGen
-        local ref = type(id) == "number" and A.Lookup(id)
-        local b = row.rxpAheadBadge
-        if not ref then
-            if b then b:Hide() end
-            return
-        end
-        if not b then
-            b = row:CreateTexture(nil, "OVERLAY", nil, 7)
-            b:SetTexture(LOGO)
-            b:SetSize(10, 10)
-            if row.icon and row.icon.GetObjectType then
-                b:SetPoint("CENTER", row.icon, "BOTTOMRIGHT", -1, 1)
-            else
-                b:SetPoint("LEFT", row, "LEFT", 1, 0)
-            end
-            row.rxpAheadBadge = b
-        end
-        b:Show()
-    end
-
-    -- Rows are found by walking Almanac's shown frames; a row's own children (reward icons) and
-    -- hidden parts of the window are skipped.
-    local function FindRows(frame, depth)
-        if depth > 6 then return end
-        for _, child in ipairs({ frame:GetChildren() }) do
-            if type(child.questID) == "number" then
-                almanacRows[child] = true
-            elseif child:IsShown() then
-                FindRows(child, depth + 1)
-            end
-        end
-    end
-
-    local almanacScan = 0
-    local function UpdateAlmanac(elapsed)
-        local window = _G.AlmanacFrame
-        if not (window and window:IsVisible()) then almanacScan = 0 return end
-        almanacScan = almanacScan - elapsed
-        if almanacScan <= 0 then -- Almanac makes rows as it needs them
-            almanacScan = 1
-            FindRows(window, 0)
-        end
-        for row in pairs(almanacRows) do
-            if row:IsShown() then MarkAlmanacRow(row) end
-        end
-    end
-
-    -- One updater of ours (UIParent's child) for everything above ------------------------
-    -- 0.1 s: the tabs and NPC overlays follow their window (a few IsVisible checks when nothing is
-    -- open). 0.5 s: Almanac rows. 1 s: the badge safety sweep (a compare per Questie icon).
-
-    local updater = CreateFrame("Frame", nil, UIParent)
-    local fast, mid, slow = 0, 0, 0
-    updater:SetScript("OnUpdate", function(_, elapsed)
-        fast, mid, slow = fast - elapsed, mid - elapsed, slow - elapsed
-        if fast <= 0 then
-            fast = 0.1
-            Safe(UpdateTabs)
-            Safe(UpdateOverlays)
-        end
-        if mid <= 0 then
-            mid = 0.5
-            Safe(UpdateAlmanac, 0.5)
-        end
-        if slow <= 0 then
-            slow = 1
-            Safe(SweepBadges, WorldMapFrame and WorldMapFrame:IsVisible() or false)
-        end
-    end)
-
     -- Refresh ---------------------------------------------------------------------------
 
-    -- The answers may have changed: forget them and draw again what shows them.
+    -- The answers may have changed: forget them and tell everything that shows them. The
+    -- marks below and the integrations' listen to the signal.
     local function Invalidate()
         answerGen = answerGen + 1
         wipe(answers)
-        if offerTab then offerTab.key = nil end
-        if mapTab then mapTab.key = nil end
-        Safe(RebadgeAll)
-        if GossipFrame and GossipFrame:IsShown() then Safe(MarkGossip) end
-        if QuestFrameGreetingPanel and QuestFrameGreetingPanel:IsShown() then Safe(MarkGreeting) end
-        Safe(UpdateTabs)
-        if ns.MapFilter then Safe(ns.MapFilter.Refresh) end -- MapFilter.lua hides low quests by these answers
+        M:Fire("ahead-changed")
     end
 
     -- the later guides finished reading: the "Quests not needed" panel waits for that too
     Changed = function()
         Invalidate()
-        if ns.CheckUnneeded then Safe(ns.CheckUnneeded) end
+        M:Fire("ahead-ready")
     end
 
-    -- Settings changed (or the step): read again and redraw what is open.
+    -- The step moved: read again and redraw what is open.
     function A.Refresh()
         Safe(RefreshCurrent)
         Invalidate()
     end
 
-    -- Events ----------------------------------------------------------------------------
+    -- What the integrations get (M.shared.Ahead) -----------------------------------------
 
-    local turnInPending = false
-    local ev = CreateFrame("Frame")
-    ev:RegisterEvent("PLAYER_LOGIN")
-    ev:RegisterEvent("GOSSIP_SHOW")
-    ev:RegisterEvent("QUEST_GREETING")
-    ev:RegisterEvent("QUEST_LOG_UPDATE")
-    ev:RegisterEvent("QUEST_TURNED_IN")
-    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ev:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_LOGIN" then
-            if RXP and type(RXP.SetStep) == "function" then
-                local pending = false
-                hooksecurefunc(RXP, "SetStep", function()
-                    if pending then return end
-                    pending = true
-                    C_Timer.After(0.5, function()
-                        pending = false
-                        A.Refresh()
+    M.shared.Ahead = {
+        Status = A.Status, Lookup = A.Lookup, Ready = A.Ready, NeededLater = A.NeededLater,
+        Where = Where, StatusLines = AddStatusLines, Icon = Icon,
+        LOGO = LOGO, NOT_USED = NOT_USED, READING = READING,
+    }
+
+    -- Features --------------------------------------------------------------------------
+
+    -- Reading the guides ahead. The panels and the integrations ask it too, so it has no
+    -- switch of its own.
+    local stepPending, turnInPending = false, false
+    M:Feature({
+        id = "ahead",
+        base = true,
+        start = function(f)
+            index = f
+            f:OnLogin(function()
+                if RXP and type(RXP.SetStep) == "function" then
+                    f:Hook(RXP, "SetStep", function()
+                        if stepPending then return end
+                        stepPending = true
+                        f:After(0.5, function()
+                            stepPending = false
+                            A.Refresh()
+                        end)
                     end)
-                end)
-            end
-            -- Almanac's quest and chain tooltips (any tooltip owned by a frame inside AlmanacFrame).
-            hooksecurefunc(GameTooltip, "Show", function(tooltip) Safe(AlmanacTooltip, tooltip) end)
-            -- Questie and RXP finish loading after login; try for two minutes.
-            local tries, questie, guide = 0, false, false
-            local function Start()
-                tries = tries + 1
-                if not questie then questie = select(2, pcall(HookQuestie)) == true end
-                if not guide then
-                    guide = select(2, pcall(RefreshCurrent)) == true
-                    if guide then Invalidate() end -- answers given before the guide loaded
                 end
-                Safe(MakeTabs)
-                if not (questie and guide) and tries < 24 then C_Timer.After(5, Start) end
-            end
-            C_Timer.After(8, Start)
-        elseif event == "GOSSIP_SHOW" then
-            -- After Blizzard (and Questie, which also waits a frame) filled the list.
-            C_Timer.After(0.05, function() Safe(MarkGossip) end)
-        elseif event == "QUEST_GREETING" then
-            C_Timer.After(0.05, function() Safe(MarkGreeting) end)
-        elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
-            if event == "QUEST_TURNED_IN" and not turnInPending then
+                -- RXP finishes loading after login; try for two minutes.
+                local tries = 0
+                local function Start()
+                    tries = tries + 1
+                    if select(2, pcall(RefreshCurrent)) == true then
+                        Invalidate() -- answers given before the guide loaded
+                    elseif tries < 24 then
+                        f:After(5, Start)
+                    end
+                end
+                f:After(8, Start)
+            end)
+            f:Event("QUEST_TURNED_IN", function()
+                if turnInPending then return end
                 -- A turn-in can finish a chain; the game flags the quest done a moment later.
                 turnInPending = true
-                C_Timer.After(1, function()
+                f:After(1, function()
                     turnInPending = false
                     Invalidate()
                 end)
-            end
+            end)
+        end,
+        -- timers that came due while the module was off are gone
+        on = function() stepPending, turnInPending = false, false end,
+    })
+
+    -- Draws again what is open in the game's own windows.
+    local function Redraw()
+        if offerTab then offerTab.key = nil end
+        if mapTab then mapTab.key = nil end
+        if GossipFrame and GossipFrame:IsShown() then Safe(MarkGossip) end
+        if QuestFrameGreetingPanel and QuestFrameGreetingPanel:IsShown() then Safe(MarkGreeting) end
+        Safe(UpdateTabs)
+    end
+
+    M:Feature({
+        id = "marks",
+        label = "Mark quests needed later",
+        desc = "Shows which guide and step need a quest or its chain.",
+        tip = "Look for marks in NPC quest lists and quest details. They cover the current and later guides in the same group. In a side guide, they follow the leveling guide you'll return to.",
+        default = ns.Legacy("marks") ~= false,
+        perCharacter = true,
+        start = function(f)
+            -- Every 0.1 s the tabs and the NPC overlays follow their window (a few IsVisible
+            -- checks when nothing is open).
+            local wait = 0
+            f:OnUpdate(function(elapsed)
+                wait = wait - elapsed
+                if wait > 0 then return end
+                wait = 0.1
+                Safe(UpdateTabs)
+                Safe(UpdateOverlays)
+            end)
+            f:Listen("ahead-changed", Redraw)
+            -- After Blizzard (and Questie, which also waits a frame) filled the list.
+            f:Event("GOSSIP_SHOW", function()
+                f:After(0.05, function() Safe(MarkGossip) end)
+            end)
+            f:Event("QUEST_GREETING", function()
+                f:After(0.05, function() Safe(MarkGreeting) end)
+            end)
             -- Blizzard rebuilds the gossip list on quest log updates.
-            if GossipFrame and GossipFrame:IsShown() then
-                C_Timer.After(0.05, function() Safe(MarkGossip) end)
-            end
-            if QuestFrameGreetingPanel and QuestFrameGreetingPanel:IsShown() then
-                C_Timer.After(0.05, function() Safe(MarkGreeting) end)
-            end
-        elseif event == "PLAYER_REGEN_ENABLED" then
-            Safe(MakeTabs) -- a window first opened in combat gets its tab now
-        end
-    end)
-end)
+            f:Events({ "QUEST_LOG_UPDATE", "QUEST_TURNED_IN" }, function()
+                if GossipFrame and GossipFrame:IsShown() then
+                    f:After(0.05, function() Safe(MarkGossip) end)
+                end
+                if QuestFrameGreetingPanel and QuestFrameGreetingPanel:IsShown() then
+                    f:After(0.05, function() Safe(MarkGreeting) end)
+                end
+            end)
+            -- a window first opened in combat gets its tab now
+            f:Event("PLAYER_REGEN_ENABLED", function() Safe(MakeTabs) end)
+        end,
+        on = function(f) f:OnLogin(Redraw) end,
+        off = function()
+            if offerTab then offerTab:Hide() end
+            if mapTab then mapTab:Hide() end
+            for button in pairs(used) do Release(button) end
+        end,
+    })
+end

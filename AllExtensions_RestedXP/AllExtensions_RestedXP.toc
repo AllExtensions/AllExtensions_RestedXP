@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: AllExtensions: RestedXP
+## Notes: Keeps your quest tracker in step with the guide and shows which quests it needs.
+## Author: Oldkisik
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Scroll_03
+## LoadOnDemand: 1
+## Dependencies: AllExtensions, RXPGuides
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: rxp
+## X-AllExtensions-Name: RestedXP
+## X-AllExtensions-Addon: RXPGuides
+## X-AllExtensions-AddonTitle: RestedXP Guides
+## X-AllExtensions-AddonIcon: Interface\AddOns\RXPGuides\Textures\rxp_logo-64
+## X-AllExtensions-Uses: questdata, route
+## X-AllExtensions-Conflicts: RXPQuestFocus
+## X-License: MIT
+## X-Website: https://github.com/AllExtensions/AllExtensions
+
+QuestFocus.lua
+GuideAhead.lua
