@@ -259,6 +259,14 @@ AE:ModulePart("rxp", function(ns, mod)
         return true
     end
 
+    -- The quests of the later guides of the group, nearest first (the demo picks one from them).
+    function A.Later()
+        local list = {}
+        for id in pairs(others) do list[#list + 1] = id end
+        table.sort(list, function(a, b) return others[a].rank < others[b].rank end)
+        return list
+    end
+
     -- Where a quest is needed: { guide, step, rank, via = the later quest it leads to }, or nil.
     local function Find(id)
         local ref = current[id] or others[id]

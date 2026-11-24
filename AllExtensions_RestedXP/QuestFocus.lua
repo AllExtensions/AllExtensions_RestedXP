@@ -12,8 +12,9 @@
 --   focus:    track/untrack yourself   -> lasts until you switch mode (focus starts clean)
 --
 -- A small panel under the RXP guide window lists quests the active steps need but you
--- cannot do (not in the log, the chain before them was skipped, or your level is too low for a
--- quest they pick up). Each line shows how
+-- cannot do (not in the log, or the chain before them was skipped). A second panel above it lists
+-- the ones your level is too low for: the next quest to pick up needs a higher level. Each line
+-- shows how
 -- many chain quests are left to catch up and where the chain starts. Clicking a line routes
 -- there (Shortest Path Forever, else TomTom, else the game's map pin); its RXP-style skip
 -- circle skips the quest's elements in RXP too (ticks RXP's own circles), so the step moves
@@ -485,15 +486,17 @@ AE:ModulePart("rxp", function(ns, mod)
     end
 
     -- Panels -------------------------------------------------------------------
-    -- Two panels sit on top of RXP's step frames: missing quests (lower) and quests the
-    -- guide no longer needs (upper).
+    -- Three panels sit on top of RXP's step frames, bottom to top: missing quests, unavailable
+    -- quests (your level is too low for the next quest to pick up) and quests the guide no
+    -- longer needs.
 
     local NEEDS_QUEST = { turnin = true, complete = true, collect = true }
     local MAX_ROWS = 6
-    local dismissed = {} -- questID -> true, skipped with the circle until the step changes
-    local entries = {}   -- missing-quest rows
-    local unneeded = {}  -- not-needed rows
-    local demo           -- /ae rxp demo: fake missing-quest rows while on
+    local dismissed = {}   -- questID -> true, skipped with the circle until the step changes
+    local entries = {}     -- missing-quest rows
+    local unavailable = {} -- unavailable-quest rows: the same entries, blocked by your level
+    local unneeded = {}    -- not-needed rows
+    local demo             -- /ae rxp demo: fake missing and unavailable rows while on
     local CheckMissing   -- defined below; the skip circle calls it
     local LaterUses      -- defined below; the missing-quest tooltip shows what skipping costs
 
@@ -533,9 +536,10 @@ AE:ModulePart("rxp", function(ns, mod)
     end
 
     -- Settings (the RestedXP tab). nil means on.
-    --   db.panels       both panels on the RXP window
-    --   db.showMissing  the missing-quest panel
-    --   db.showUnneeded the not-needed (abandon) panel
+    --   db.panels          all panels on the RXP window
+    --   db.showMissing     the missing-quest panel
+    --   db.showUnavailable the unavailable-quest panel
+    --   db.showUnneeded    the not-needed (abandon) panel
     local function PanelOn(key)
         return db ~= nil and db.panels ~= false and db[key] ~= false
     end
@@ -1130,7 +1134,7 @@ AE:ModulePart("rxp", function(ns, mod)
     local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
     local ORPHAN_ICON = "Interface\\AddOns\\RXPGuides\\Textures\\orphaned_quest-64"
     local panels = {} -- bottom to top
-    local missingPanel, unneededPanel
+    local missingPanel, unavailablePanel, unneededPanel
 
     local function FontSize()
         local profile = RXP and RXP.settings and RXP.settings.profile
@@ -1721,10 +1725,10 @@ AE:ModulePart("rxp", function(ns, mod)
         UiError("No quest from this chain is in your quest log.")
     end
 
-    local function EnsurePanels()
-        if missingPanel then return end
-        -- Created in stacking order: missing quests right on RXP's steps, not-needed above.
-        missingPanel = NewPanel("AllExtensionsRXPMissing", {
+    -- Missing and unavailable rows work the same way; only the missing panel has an action tab
+    -- (Stop route).
+    local function QuestRowHandlers()
+        return {
             click = function(row, button)
                 if button == "MiddleButton" then
                     OpenAlmanacChain(row.entry.id)
@@ -1748,7 +1752,15 @@ AE:ModulePart("rxp", function(ns, mod)
                 if route and route.title then GameTooltip:AddLine("To " .. route.title, 0.9, 0.9, 0.9) end
                 if route and route.handBack then GameTooltip:AddLine("The guide's route resumes after you stop this route.", 0.6, 0.6, 0.6) end
             end,
-        })
+        }
+    end
+
+    local function EnsurePanels()
+        if missingPanel then return end
+        -- Created in stacking order: missing quests right on RXP's steps, unavailable quests
+        -- above them, not-needed on top.
+        missingPanel = NewPanel("AllExtensionsRXPMissing", QuestRowHandlers())
+        unavailablePanel = NewPanel("AllExtensionsRXPUnavailable", QuestRowHandlers())
         unneededPanel = NewPanel("AllExtensionsRXPUnneeded", {
             click = function(row, button)
                 if button == "MiddleButton" then
@@ -1775,27 +1787,32 @@ AE:ModulePart("rxp", function(ns, mod)
         Layout()
     end
 
+    -- Draws the missing-quest and unavailable-quest panels (route changes redraw them too).
     function Render(inLog)
         EnsurePanels()
-        if not PanelOn("showMissing") then
-            Draw(missingPanel) -- no tab text: hidden
-            return
-        end
-        local routing = RouteActive()
-        local tabText
-        if #entries > 0 then
-            tabText = (#entries == 1 and "Missing quest" or ("Missing quests (" .. #entries .. ")"))
-                .. (demo and " - demo" or "")
-        elseif routing then
-            tabText = "Route" -- nothing missing, but the route runs: stay up so it can be stopped
-        end
-        if tabText and not inLog then inLog = select(2, QuestLogIds()) end
-        Draw(missingPanel, tabText, routing and "Stop route" or nil, entries, function(entry)
+        if not inLog and (#entries > 0 or #unavailable > 0 or route) then inLog = select(2, QuestLogIds()) end
+        local function describe(entry)
             local line1, line2, spot, action = Describe(entry, inLog)
             local icon = action == "turn in" and "Interface\\GossipFrame\\ActiveQuestIcon"
                 or "Interface\\GossipFrame\\AvailableQuestIcon"
             return line1, line2, icon, not spot, spot
-        end)
+        end
+        local suffix = demo and " - demo" or ""
+
+        local routing = RouteActive()
+        local tabText
+        if not PanelOn("showMissing") then
+            tabText = nil -- hidden
+        elseif #entries > 0 then
+            tabText = (#entries == 1 and "Missing quest" or ("Missing quests (" .. #entries .. ")")) .. suffix
+        elseif routing then
+            tabText = "Route" -- nothing missing, but the route runs: stay up so it can be stopped
+        end
+        Draw(missingPanel, tabText, routing and "Stop route" or nil, entries, describe)
+
+        local n = PanelOn("showUnavailable") and #unavailable or 0
+        tabText = n > 0 and ((n == 1 and "Unavailable quest" or ("Unavailable quests (" .. n .. ")")) .. suffix) or nil
+        Draw(unavailablePanel, tabText, nil, unavailable, describe)
     end
 
     local function RenderUnneeded()
@@ -1851,7 +1868,8 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Finds a quest in the current RXP guide that is 3rd in its chain and shows it as if you
     -- had not started the chain. Real quest data, so clicking routes to the real first giver.
     -- A second row: the nearest quest the guide picks up that your level doesn't allow yet,
-    -- one with a known giver if there is one.
+    -- one with a known giver if there is one. A guide at your level often has none: then the
+    -- next guides' pick-ups, then any quest the later guides of the group need.
 
     local function BuildDemo()
         local guide = RXP and RXP.currentGuide
@@ -1864,6 +1882,11 @@ AE:ModulePart("rxp", function(ns, mod)
 
         local best, low, lowPlaced, memo, checked = nil, nil, false, {}, {}
         local function done() return best and #best.chain == 3 and lowPlaced end
+        local function considerLow(id)
+            if lowPlaced or not ForMe(id) or not NeedsLevel(id) then return end
+            lowPlaced = #Spots(QuestField(id, "startedBy")) > 0
+            if lowPlaced or not low then low = { id = id, chain = { id } } end
+        end
         pretendNothingDone = true
         local ok = pcall(function()
             for _, i in ipairs(order) do
@@ -1871,11 +1894,8 @@ AE:ModulePart("rxp", function(ns, mod)
                     local id = type(e.questId) == "number" and ResolveId(e.questId)
                     if id and not checked[id] and (e.tag == "turnin" or e.tag == "complete" or e.tag == "accept") then
                         checked[id] = true
+                        if e.tag == "accept" then considerLow(id) end
                         if ForMe(id) then
-                            if not lowPlaced and e.tag == "accept" and NeedsLevel(id) then
-                                lowPlaced = #Spots(QuestField(id, "startedBy")) > 0
-                                if lowPlaced or not low then low = { id = id, chain = { id } } end
-                            end
                             if not (best and #best.chain == 3) then
                                 local chain = Chain(id, {}, memo, {})
                                 if #chain >= 3 and #Spots(QuestField(chain[1], "startedBy")) > 0
@@ -1891,24 +1911,54 @@ AE:ModulePart("rxp", function(ns, mod)
         end)
         pretendNothingDone = false
         if not ok then return nil end
+        if not lowPlaced then
+            pcall(NextGuideQuests, guide, function(q, _, _, tag)
+                if tag == "accept" and type(q) == "number" then considerLow(ResolveId(math.abs(q))) end
+            end)
+        end
+        if not lowPlaced and ns.Ahead and ns.Ahead.Later then
+            for _, q in ipairs(ns.Ahead.Later()) do
+                considerLow(q)
+                if lowPlaced then break end
+            end
+        end
         local list = {}
         if best then list[#list + 1] = best end
         if low and not (best and best.id == low.id) then list[#list + 1] = low end
         return #list > 0 and list or nil
     end
 
+    -- An entry belongs on the unavailable panel when the next quest to pick up (the quest itself,
+    -- or the first chain quest you haven't picked up) needs a higher level than yours. Quests
+    -- another quest locked out stay missing: no level opens them.
+    local function Unavailable(entry, inLog)
+        local start = entry.chain[1]
+        return not entry.locked and not inLog[start] and NeedsLevel(start) ~= nil
+    end
+
+    -- Puts an entry on its panel, if that panel is on.
+    local function Place(entry, inLog)
+        if Unavailable(entry, inLog) then
+            if PanelOn("showUnavailable") then unavailable[#unavailable + 1] = entry end
+        elseif PanelOn("showMissing") then
+            entries[#entries + 1] = entry
+        end
+    end
+
     function CheckMissing()
-        if not PanelOn("showMissing") then
+        if not (PanelOn("showMissing") or PanelOn("showUnavailable")) then
             wipe(entries)
+            wipe(unavailable)
             Render()
             return
         end
         if demo then
             wipe(entries)
+            wipe(unavailable)
             for _, entry in ipairs(demo) do
-                if not dismissed[entry.id] then entries[#entries + 1] = entry end
+                if not dismissed[entry.id] then Place(entry, {}) end
             end
-            if #entries == 0 then demo = nil else Render({}) return end
+            if #entries + #unavailable == 0 then demo = nil else Render({}) return end
         end
 
         local frame = RXP and RXP.RXPFrame
@@ -1918,6 +1968,7 @@ AE:ModulePart("rxp", function(ns, mod)
         local _, inLog = QuestLogIds()
         local memo, seen = {}, {}
         wipe(entries)
+        wipe(unavailable)
 
         -- An element that gives you the quest during these steps: an accept, or a collect with
         -- objFlags 0 (RXP's mark for an item that starts the quest, e.g. a drop you loot and use).
@@ -1968,7 +2019,7 @@ AE:ModulePart("rxp", function(ns, mod)
                     if (NEEDS_QUEST[tag] and not pickedUpHere[id]) or Behind(chain, id) or locked
                         or NeedsLevel(id) then
                         seen[id] = true
-                        entries[#entries + 1] = { id = id, chain = chain, locked = locked }
+                        Place({ id = id, chain = chain, locked = locked }, inLog)
                     end
                 end
             end
@@ -2038,8 +2089,10 @@ AE:ModulePart("rxp", function(ns, mod)
 
     mod:AddGroup("Panels under the guide window", {
         PanelRow("panels", "Show guide panels", "Shows the panels you turned on under the guide window."),
-        PanelRow("showMissing", "Missing quests", "Lists step quests missing from your quest log.",
+        PanelRow("showMissing", "Missing quests", "Lists step quests missing from your quest log, except those in Unavailable quests.",
             "Each row shows earlier quests still to do and your next action. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.", true),
+        PanelRow("showUnavailable", "Unavailable quests", "Lists step quests that need a higher level for the next quest you pick up.",
+            "Each row shows the level you need for the next quest. Click a row with a known location to route there. The row goes away when you reach the level it shows.", true),
         PanelRow("showUnneeded", "Quests not needed", "Lists quests in your quest log that the guide doesn't need later.",
             "Finished quests and dungeon quests stay off this list. Click a row to abandon its quest or its circle to keep it. Abandon and \"Abandon all\" ask first.", true),
     })
