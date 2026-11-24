@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: AllExtensions: RestedXP for Almanac
-## Notes: Opens a quest's chain in Almanac and marks there what the guide needs.
+## Notes: Opens quest chains in Almanac and marks quests the guide needs later.
 ## Author: Oldkisik
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\INV_Scroll_03

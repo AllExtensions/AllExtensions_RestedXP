@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: AllExtensions: RestedXP for Questie
-## Notes: Shows on Questie's quest icons what the guide needs, and hides icons it does not.
+## Notes: Marks quests the guide needs later on Questie's map and minimap. Hides lower-level quest icons the guide does not need.
 ## Author: Oldkisik
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\INV_Scroll_03

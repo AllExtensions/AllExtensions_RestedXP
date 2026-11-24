@@ -188,7 +188,7 @@ end
 I:Feature({
     id = "marks",
     label = "Marks in Almanac",
-    desc = "Shows in Almanac's lists and tooltips which quests the guide needs later.",
+    desc = "Marks quests the guide needs later in Almanac's lists and tooltips.",
     default = rxp.Legacy("almanac-marks") ~= false,
     perCharacter = true,
     start = function(f)

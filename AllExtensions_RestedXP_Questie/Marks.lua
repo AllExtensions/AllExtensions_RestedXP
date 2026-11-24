@@ -217,7 +217,7 @@ local tipHooked = {}
 I:Feature({
     id = "tooltips",
     label = "Guide steps in icon tooltips",
-    desc = "Shows in Questie's icon tooltips which guide and step need each quest.",
+    desc = "Adds guide steps to Questie tooltips for quests needed later.",
     default = rxp.Legacy("questie-tooltips") ~= false,
     perCharacter = true,
     start = function(f) tips = f end,
