@@ -12,7 +12,8 @@
 --   focus:    track/untrack yourself   -> lasts until you switch mode (focus starts clean)
 --
 -- A small panel under the RXP guide window lists quests the active steps need but you
--- cannot do (not in the log, or the chain before them was skipped). Each line shows how
+-- cannot do (not in the log, the chain before them was skipped, or your level is too low for a
+-- quest they pick up). Each line shows how
 -- many chain quests are left to catch up and where the chain starts. Clicking a line routes
 -- there (Shortest Path Forever, else TomTom, else the game's map pin); its RXP-style skip
 -- circle skips the quest's elements in RXP too (ticks RXP's own circles), so the step moves
@@ -288,13 +289,17 @@ AE:ModulePart("rxp", function(ns, mod)
         return text .. " XP"
     end
 
-    -- "[24] Name needs 20" for tooltips.
+    -- The level the quest needs when yours is lower (the game doesn't offer it yet), else nil.
+    local function NeedsLevel(id)
+        local need = QuestField(id, "requiredLevel")
+        if type(need) == "number" and need > (UnitLevel("player") or 0) then return need end
+    end
+
+    -- "[24] Name needs level 20" for tooltips.
     local function LevelName(id)
         local text = LevelPrefix(id) .. QuestName(id)
-        local need = QuestField(id, "requiredLevel")
-        if type(need) == "number" and need > (UnitLevel("player") or 0) then
-            text = text .. " " .. Warn() .. "needs level " .. need .. "|r"
-        end
+        local need = NeedsLevel(id)
+        if need then text = text .. " " .. Warn() .. "needs level " .. need .. "|r" end
         return text
     end
 
@@ -667,8 +672,12 @@ AE:ModulePart("rxp", function(ns, mod)
                 "|cff999999You completed |r" .. LevelPrefix(entry.locked) .. "|cff999999" .. QuestName(entry.locked)
                     .. " instead|r", nil, "locked"
         end
+        -- With nothing behind, the chain is just this quest: its level, if too low, says why.
+        local need = behind == 0 and not inLog[start] and NeedsLevel(start)
         if behind > 0 then
             line1 = line1 .. string.format(" %s%d quest%s behind|r", warn, behind, behind == 1 and "" or "s")
+        elseif need then
+            line1 = line1 .. " " .. warn .. "needs level " .. need .. "|r"
         else
             line1 = line1 .. " " .. warn .. "not in quest log|r"
         end
@@ -699,10 +708,8 @@ AE:ModulePart("rxp", function(ns, mod)
         local line2 = verb .. ": "
         if behind > 0 then line2 = line2 .. LevelPrefix(start) .. QuestName(start) .. " - " end
         line2 = line2 .. place
-        local level = not inLog[start] and QuestField(start, "requiredLevel")
-        if type(level) == "number" and level > UnitLevel("player") then
-            line2 = line2 .. " " .. warn .. "needs level " .. level .. "|r"
-        end
+        local level = not need and not inLog[start] and NeedsLevel(start) -- line 1 has it already
+        if level then line2 = line2 .. " " .. warn .. "needs level " .. level .. "|r" end
         return line1, line2, spot, action
     end
 
@@ -1843,6 +1850,8 @@ AE:ModulePart("rxp", function(ns, mod)
     -- Demo (temporary): /ae rxp demo ---------------------------------------------
     -- Finds a quest in the current RXP guide that is 3rd in its chain and shows it as if you
     -- had not started the chain. Real quest data, so clicking routes to the real first giver.
+    -- A second row: the nearest quest the guide picks up that your level doesn't allow yet,
+    -- one with a known giver if there is one.
 
     local function BuildDemo()
         local guide = RXP and RXP.currentGuide
@@ -1853,7 +1862,8 @@ AE:ModulePart("rxp", function(ns, mod)
         for i = current, #steps do order[#order + 1] = i end
         for i = 1, math.min(current - 1, #steps) do order[#order + 1] = i end
 
-        local best, memo, checked = nil, {}, {}
+        local best, low, lowPlaced, memo, checked = nil, nil, false, {}, {}
+        local function done() return best and #best.chain == 3 and lowPlaced end
         pretendNothingDone = true
         local ok = pcall(function()
             for _, i in ipairs(order) do
@@ -1862,19 +1872,29 @@ AE:ModulePart("rxp", function(ns, mod)
                     if id and not checked[id] and (e.tag == "turnin" or e.tag == "complete" or e.tag == "accept") then
                         checked[id] = true
                         if ForMe(id) then
-                            local chain = Chain(id, {}, memo, {})
-                            if #chain >= 3 and #Spots(QuestField(chain[1], "startedBy")) > 0
-                                and (not best or #chain < #best.chain) then
-                                best = { id = id, chain = chain }
+                            if not lowPlaced and e.tag == "accept" and NeedsLevel(id) then
+                                lowPlaced = #Spots(QuestField(id, "startedBy")) > 0
+                                if lowPlaced or not low then low = { id = id, chain = { id } } end
+                            end
+                            if not (best and #best.chain == 3) then
+                                local chain = Chain(id, {}, memo, {})
+                                if #chain >= 3 and #Spots(QuestField(chain[1], "startedBy")) > 0
+                                    and (not best or #chain < #best.chain) then
+                                    best = { id = id, chain = chain }
+                                end
                             end
                         end
                     end
-                    if best and #best.chain == 3 then return end
+                    if done() then return end
                 end
             end
         end)
         pretendNothingDone = false
-        return ok and best or nil
+        if not ok then return nil end
+        local list = {}
+        if best then list[#list + 1] = best end
+        if low and not (best and best.id == low.id) then list[#list + 1] = low end
+        return #list > 0 and list or nil
     end
 
     function CheckMissing()
@@ -1934,13 +1954,19 @@ AE:ModulePart("rxp", function(ns, mod)
             for _, e in pairs(step.elements or {}) do
                 local id = type(e.questId) == "number" and ResolveId(e.questId)
                 local tag = e.tag
-                if id and (NEEDS_QUEST[tag] or tag == "accept") and not seen[id] and not dismissed[id]
-                    and Open(e) and not inLog[id] and not QuestDone(id) then
+                -- An auction house step (#ah) buys items ahead for a quest you pick up later: you
+                -- don't need the quest to buy them (37-38 Swamp of Sorrows: a Moonsteel Broadsword
+                -- for Jarl Needs a Blade 1203, picked up in the next guide).
+                local buys = tag == "collect" and step.ah
+                if id and (NEEDS_QUEST[tag] or tag == "accept") and not buys and not seen[id]
+                    and not dismissed[id] and Open(e) and not inLog[id] and not QuestDone(id) then
                     local chain = Chain(id, inLog, memo, {})
                     local locked = LockedBy(id)
                     -- A quest these steps pick up is only a problem when it cannot be offered yet
-                    -- (an earlier chain quest is missing, or another quest locked it out).
-                    if (NEEDS_QUEST[tag] and not pickedUpHere[id]) or Behind(chain, id) or locked then
+                    -- (an earlier chain quest is missing, another quest locked it out, or your
+                    -- level is too low: 35-37 guide, Nothing But the Truth at level 36).
+                    if (NEEDS_QUEST[tag] and not pickedUpHere[id]) or Behind(chain, id) or locked
+                        or NeedsLevel(id) then
                         seen[id] = true
                         entries[#entries + 1] = { id = id, chain = chain, locked = locked }
                     end
@@ -2126,6 +2152,7 @@ AE:ModulePart("rxp", function(ns, mod)
     f:RegisterEvent("QUEST_REMOVED")
     f:RegisterEvent("QUEST_TURNED_IN")
     f:RegisterEvent("QUEST_WATCH_UPDATE")
+    f:RegisterEvent("PLAYER_LEVEL_UP")
     f:SetScript("OnEvent", function(_, event, arg1, arg2)
         if event == "PLAYER_LOGIN" then
             if Q and Q.AddQuestWatch then
@@ -2208,6 +2235,8 @@ AE:ModulePart("rxp", function(ns, mod)
                 if db then db.keep[arg1] = nil end
             end
             ScheduleCheck() -- abandoning a quest the current step needs, or a chain step done
+        elseif event == "PLAYER_LEVEL_UP" then
+            ScheduleCheck() -- a quest that needed this level can be picked up now
         end
     end)
 
@@ -2226,13 +2255,13 @@ AE:ModulePart("rxp", function(ns, mod)
         name = "demo",
         get = function() return demo and true or false end,
         set = function(on)
-            -- The fake missing row.
+            -- The fake missing rows.
             if not on then
                 demo = nil
             else
-                local entry = BuildDemo()
-                if entry then
-                    demo = { entry }
+                local list = BuildDemo()
+                if list then
+                    demo = list
                 elseif UIErrorsFrame then
                     UIErrorsFrame:AddMessage("Can't find a quest chain of at least 3 quests for the demo.", 1, 0.3, 0.3)
                 end
