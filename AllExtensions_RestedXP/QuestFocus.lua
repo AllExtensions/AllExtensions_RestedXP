@@ -1784,6 +1784,18 @@ function CheckMissing()
     local function Open(e)
         return not (e.completed or e.skip or e.skipIfMissing or e.textOnly)
     end
+    -- A collect of an item the quest doesn't ask for: the guide names the quest only so the
+    -- step completes once it is turned in, and you buy the item without it (38-39 Alterac:
+    -- a Great Axe from Geoffrey, collected for Gol'dir 503). Unknown items still count.
+    local function NotForQuest(e, id)
+        if e.tag ~= "collect" or PicksUp(e) or type(e.id) ~= "number" then return false end
+        local items = QD.Items(id)
+        if not items then return false end
+        for _, item in ipairs(items) do
+            if item == e.id then return false end
+        end
+        return true
+    end
     -- Quests one of the active steps still picks up: not having them yet is expected.
     -- Quests these steps still turn in: a follow-up picked up here may wait on them
     -- (turn in Battle of Hillsbrad 527, then accept Battle of Hillsbrad 528 from the same NPC).
@@ -1816,7 +1828,8 @@ function CheckMissing()
             -- for Jarl Needs a Blade 1203, picked up in the next guide).
             local buys = tag == "collect" and step.ah
             if id and (NEEDS_QUEST[tag] or tag == "accept") and not buys and not seen[id]
-                and not dismissed[id] and Open(e) and not inLog[id] and not QuestDone(id) then
+                and not dismissed[id] and Open(e) and not inLog[id] and not QuestDone(id)
+                and not NotForQuest(e, id) then
                 local chain = Chain(id, inLog, memo, {})
                 local locked = LockedBy(id)
                 -- A quest these steps pick up is only a problem when it cannot be offered yet
