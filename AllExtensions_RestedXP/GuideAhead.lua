@@ -250,6 +250,7 @@ local function RefreshCurrent()
     return true
 end
 
+--@do-not-package@
 -- The quests of the later guides of the group, nearest first (the demo picks one from them).
 function A.Later()
     local list = {}
@@ -257,6 +258,7 @@ function A.Later()
     table.sort(list, function(a, b) return others[a].rank < others[b].rank end)
     return list
 end
+--@end-do-not-package@
 
 -- Where a quest is needed: { guide, step, rank, via = the later quest it leads to }, or nil.
 local function Find(id)

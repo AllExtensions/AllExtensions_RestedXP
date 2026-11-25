@@ -254,10 +254,14 @@ end
 
 -- Quest data: the shared job "questdata" (QD), which Questie answers -----------------
 
+--@do-not-package@
 local pretendNothingDone = false -- /ae rxp demo: walk chains as if you never started them
+--@end-do-not-package@
 
 local function QuestDone(id)
+    --@do-not-package@
     if pretendNothingDone then return false end
+    --@end-do-not-package@
     if Q.IsQuestFlaggedCompleted and Q.IsQuestFlaggedCompleted(id) then return true end
     return QD.Completed(id)
 end
@@ -447,7 +451,9 @@ local dismissed = {}   -- questID -> true, skipped with the circle until the ste
 local entries = {}     -- missing-quest rows
 local unavailable = {} -- unavailable-quest rows: the same entries, blocked by your level
 local unneeded = {}    -- not-needed rows
+--@do-not-package@
 local demo             -- /ae rxp demo: fake missing and unavailable rows while on
+--@end-do-not-package@
 local CheckMissing   -- defined below; the skip circle calls it
 local LaterUses      -- defined below; the missing-quest tooltip shows what skipping costs
 
@@ -1544,8 +1550,15 @@ local function QuestRowHandlers()
             end
         end,
         skip = function(entry)
+            --@do-not-package@
             -- Demo rows are not in the guide: only hide them.
-            if demo or not SkipInRXP(entry.id) then dismissed[entry.id] = true end
+            if demo then
+                dismissed[entry.id] = true
+                CheckMissing()
+                return
+            end
+            --@end-do-not-package@
+            if not SkipInRXP(entry.id) then dismissed[entry.id] = true end
             CheckMissing()
         end,
         tooltip = RowTooltip,
@@ -1603,7 +1616,10 @@ function Render(inLog)
             or "Interface\\GossipFrame\\AvailableQuestIcon"
         return line1, line2, icon, not spot, spot
     end
-    local suffix = demo and " - demo" or ""
+    local suffix = ""
+    --@do-not-package@
+    if demo then suffix = " - demo" end
+    --@end-do-not-package@
 
     local routing = Routes.Active()
     local tabText
@@ -1670,6 +1686,7 @@ function CheckUnneeded()
     RenderUnneeded()
 end
 
+--@do-not-package@
 -- Demo (temporary): /ae rxp demo ---------------------------------------------
 -- Finds a quest in the current RXP guide that is 3rd in its chain and shows it as if you
 -- had not started the chain. Real quest data, so clicking routes to the real first giver.
@@ -1733,6 +1750,7 @@ local function BuildDemo()
     if low and not (best and best.id == low.id) then list[#list + 1] = low end
     return #list > 0 and list or nil
 end
+--@end-do-not-package@
 
 -- An entry belongs on the unavailable panel when the next quest to pick up (the quest itself,
 -- or the first chain quest you haven't picked up) needs a higher level than yours. Quests
@@ -1758,6 +1776,7 @@ function CheckMissing()
         Render()
         return
     end
+    --@do-not-package@
     if demo then
         wipe(entries)
         wipe(unavailable)
@@ -1766,6 +1785,7 @@ function CheckMissing()
         end
         if #entries + #unavailable == 0 then demo = nil else Render({}) return end
     end
+    --@end-do-not-package@
 
     local frame = RXP and RXP.RXPFrame
     local steps = frame and frame.activeSteps
@@ -2079,6 +2099,7 @@ M:Command({
 
 M:Command({ name = "reset", alias = { "forget" }, run = ResetChoices })
 
+--@do-not-package@
 M:Command({
     name = "demo", needs = "panels",
     get = function() return demo and true or false end,
@@ -2098,6 +2119,7 @@ M:Command({
         CheckMissing()
     end,
 })
+--@end-do-not-package@
 
 -- The command of the standalone RXP Quest Focus addon, for those who know it by heart:
 -- "/rxpfocus reset" is "/ae rxp reset", and a word that is no command of this tab is
