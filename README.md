@@ -22,12 +22,13 @@ next to `AllExtensions`. Restart the game.
 
 ## Working on it
 
-Clone AllExtensions with its module repositories.
+Clone AllExtensions and this module into the same parent folder.
 
-    git clone --recurse-submodules https://github.com/AllExtensions/AllExtensions
+    git clone https://github.com/AllExtensions/AllExtensions
+    git clone https://github.com/AllExtensions/AllExtensions_RestedXP
 
-This repository is at `modules\AllExtensions_RestedXP` in that clone. The offline tests,
-build script, and install script are in AllExtensions.
+The offline tests, build script, and install script are in `AllExtensions`. They read this
+module from `AllExtensions_RestedXP` next to it.
 
 See the [module author guide](https://github.com/AllExtensions/AllExtensions/blob/HEAD/docs/MODULES.md)
 for the module API and how to fork a module or integration.
