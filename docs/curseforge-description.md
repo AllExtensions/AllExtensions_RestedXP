@@ -25,7 +25,7 @@ The quest tracker is the list of quests and objectives on the right side of your
 ## Map and minimap (needs Questie)
 
 - **RXP marks on pickup icons** — plan your route around quests the guide needs later
-- **Guide steps in icon tooltips** — the guide and step that need the quest
+- **Show guide steps in icon tooltips** — the guide and step that need the quest
 - **Hide lower-level quest icons** — fewer pickup icons, with dungeon and guide quests still visible
 
 ## Side guides
@@ -42,13 +42,13 @@ The module works without the optional addons listed below.
 - **Guide panels** — quest chains, levels, XP, and known pickup and turn-in locations
 - **Quest marks** — RXP marks on quests that lead to one the guide needs later
 - **All quests** — remembers which quests you untrack in Questie's tracker
-- **Quest chains in Almanac** — middle-click a Questie quest icon to open its chain
+- **Open quest chains from quest icons** — middle-click a Questie quest icon to open its chain in Almanac
   - Also needs: Almanac
 
 ### Almanac (optional)
 
-- **Quest chains in Almanac** — open a quest's chain from any guide panel
-- **Marks in Almanac** — see which quests the guide needs later in quest lists and tooltips
+- **Open quest chains** — open a quest's chain from any guide panel
+- **RXP marks** — see which quests the guide needs later in quest lists and tooltips
 
 ### Shortest Path Forever (optional)
 

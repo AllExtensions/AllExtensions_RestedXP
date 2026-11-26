@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: AllExtensions: RestedXP for Questie
-## Notes: Marks quests the guide needs later on Questie's map and minimap. Hides lower-level quest icons the guide does not need.
+## Notes: Marks map and minimap icons for quests the guide needs later. Hides pickup icons only for lower-level quests the guide doesn't need later.
 ## Author: Oldkisik
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\INV_Scroll_03

@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: AllExtensions: RestedXP
-## Notes: Keeps your quest tracker in step with the guide and shows which quests it needs.
+## Notes: Updates your quest tracker for the current steps and shows which quests the guide needs.
 ## Author: Oldkisik
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\INV_Scroll_03

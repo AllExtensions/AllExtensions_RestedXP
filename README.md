@@ -8,7 +8,7 @@ Step quests are the quests for the guide's current step and the side steps that 
 
 - Turn on **Track only step quests** to make the quest tracker follow the current steps. Turn it off to use all quests mode.
 - In step quests mode, your own tracking choices last until you switch modes or change guides. In all quests mode, quests you untrack stay untracked while they remain in your quest log.
-- **Reset quest choices** forgets which quests you chose to track, untrack, or keep.
+- Click **Reset** beside **Quest choices** to forget which quests you chose to track, untrack, or keep.
 
 Your quest choices and feature switches are saved per character. The module and integration switches apply to your account.
 
@@ -35,17 +35,17 @@ When you're away from the guide's route, an RXP mark shows which quests to pick 
 
 This integration adds guide information to Questie's map and minimap. Questie's tracker follows the game's quest watch list and keeps a list of its own. The integration reads that list. When you untrack a quest in Questie's tracker, the module remembers it as your choice.
 
-- **Marks on map icons** and **Marks on minimap icons** mark Questie's quest pickup icons for quests the guide needs later. Each has its own switch.
-- **Guide steps in icon tooltips** shows which guide steps need the quest.
+- **Mark map icons** and **Mark minimap icons** mark Questie's quest pickup icons for quests the guide needs later. Each has its own switch.
+- Turn on **Show guide steps in icon tooltips** to see which guide steps need the quest.
 - **Hide lower-level quest icons** hides pickup icons for lower-level quests the guide doesn't need later. It covers the map and minimap. Icons stay visible for dungeon quests and quests whose chains the guide needs later.
-- **Quest chain on middle-click** lets you middle-click a Questie quest icon to open its chain in Almanac. Turn on **Quest chains in Almanac** in the Almanac integration. If Almanac has no chain for the quest, it searches by quest name.
+- With **Open quest chains from quest icons** on, middle-click a Questie quest icon to open its chain in Almanac. Turn on **Open quest chains** in the Almanac integration. If Almanac has no chain for the quest, it searches by quest name.
 
 ## Almanac integration
 
 This integration connects the guide panels to Almanac and shows which quests in Almanac the guide needs later.
 
-- With **Quest chains in Almanac** on, middle-click a quest row in a guide panel to open its chain in Almanac.
-- **Marks in Almanac** adds RXP marks to quests in Almanac's lists and tooltips.
+- With **Open quest chains** on, middle-click a quest row in a guide panel to open its chain in Almanac.
+- **Mark quests needed later** adds RXP marks to quests in Almanac's lists and tooltips.
 
 <details>
 <summary>Commands</summary>
@@ -54,7 +54,7 @@ This integration connects the guide panels to Almanac and shows which quests in 
 | --- | --- |
 | `/ae rxp` | Opens the RestedXP module. |
 | `/ae rxp focus` | Switches between step quests and all quests. Add `on`, `only`, or `steps` for step quests. Add `off` or `all` for all quests. `track` and `tracker` work in place of `focus`. |
-| `/ae rxp reset` | Runs **Reset quest choices**. `forget` works in place of `reset`. |
+| `/ae rxp reset` | Does the same as clicking **Reset** beside **Quest choices**. `forget` works in place of `reset`. |
 
 The tracking commands work while the module runs. `/ae rxp focus`, `/ae rxpfocus`, and `/ae RXP-Focus` do the same thing. `/ae focus` works while no other running module has a `focus` command.
 
