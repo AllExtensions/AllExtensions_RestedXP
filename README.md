@@ -1,24 +1,85 @@
 # AllExtensions: RestedXP
 
-The RestedXP module for [AllExtensions](https://github.com/AllExtensions/AllExtensions).
-For World of Warcraft: Forever (interface 16001).
+Track the quests your guide needs now and see which quests to pick up for later steps. This module for World of Warcraft: Forever (interface 16001) needs RestedXP Guides and [AllExtensions](https://github.com/AllExtensions/AllExtensions).
 
-Track step quests, see Missing quests and Quests not needed, and mark quests needed later
-in NPC quest lists and quest details. The module needs AllExtensions and RestedXP Guides.
+## Quest tracker
 
-## Folders
+Step quests are the quests for the guide's current step and the side steps that run with it. The module uses the game's quest watch list.
 
-| Addon folder | What it adds | Needs |
-| --- | --- | --- |
-| `AllExtensions_RestedXP` | The RestedXP module. | AllExtensions and RestedXP Guides |
-| `AllExtensions_RestedXP_Questie` | The Questie integration. Marks map and minimap icons, shows guide steps in icon tooltips, and hides lower-level quest icons. | The RestedXP module and Questie |
-| `AllExtensions_RestedXP_Almanac` | The Almanac integration. Opens quest chains and marks quests needed later in Almanac. | The RestedXP module and Almanac |
+- Turn on **Track only step quests** to make the quest tracker follow the current steps. Turn it off to use all quests mode.
+- In step quests mode, your own tracking choices last until you switch modes or change guides. In all quests mode, quests you untrack stay untracked while they remain in your quest log.
+- **Reset quest choices** forgets which quests you chose to track, untrack, or keep.
+
+Your quest choices and feature switches are saved per character. The module and integration switches apply to your account.
+
+## Guide panels
+
+Turn on **Show guide panels** to see lists under the RestedXP Guides window. Each panel has its own switch.
+
+- **Missing quests** lists step quests missing from your quest log, except those in **Unavailable quests**. Each row shows earlier quests you still need and what to do next. Click the row to route to a known location. Click its circle to skip the quest in the guide without confirmation. If the guide can't skip it, the circle hides the row until the step changes.
+- **Unavailable quests** lists step quests when your level is too low for the next quest you need to pick up. The row shows the level you need. Click it to route to a known location. The row leaves this panel when you reach that level.
+- **Quests not needed** lists quests in your quest log that the guide doesn't need later. It leaves out finished quests and dungeon quests. Click a row to abandon the quest or its circle to keep it. Abandoning one quest and choosing **Abandon all** both ask first.
+
+Outside combat, right-click a row to open quest details. If the quest is missing, the row opens the latest quest in its chain that is in your quest log. At least one quest from the chain must be in your quest log.
+
+Questie supplies quest chains, levels, and locations. For routes, the core tries Shortest Path Forever, then TomTom, then the game's map pin.
+
+## Quests needed later
+
+When you're away from the guide's route, an RXP mark shows which quests to pick up.
+
+- **Mark quests needed later** adds marks to NPC quest lists and quest details. Each mark shows which guide and step need the quest or its chain.
+- Marks cover the current guide from the current step on, then later guides in the same group. In a side guide, the marks follow the leveling guide you'll return to.
+
+## Questie integration
+
+This integration adds guide information to Questie's map and minimap. Questie's tracker follows the game's quest watch list and keeps a list of its own. The integration reads that list. When you untrack a quest in Questie's tracker, the module remembers it as your choice.
+
+- **Marks on map icons** and **Marks on minimap icons** mark Questie's quest pickup icons for quests the guide needs later. Each has its own switch.
+- **Guide steps in icon tooltips** shows which guide steps need the quest.
+- **Hide lower-level quest icons** hides pickup icons for lower-level quests the guide doesn't need later. It covers the map and minimap. Icons stay visible for dungeon quests and quests whose chains the guide needs later.
+- **Quest chain on middle-click** lets you middle-click a Questie quest icon to open its chain in Almanac. Turn on **Quest chains in Almanac** in the Almanac integration. If Almanac has no chain for the quest, it searches by quest name.
+
+## Almanac integration
+
+This integration connects the guide panels to Almanac and shows which quests in Almanac the guide needs later.
+
+- With **Quest chains in Almanac** on, middle-click a quest row in a guide panel to open its chain in Almanac.
+- **Marks in Almanac** adds RXP marks to quests in Almanac's lists and tooltips.
+
+<details>
+<summary>Commands</summary>
+
+| Command | What it does |
+| --- | --- |
+| `/ae rxp` | Opens the RestedXP module. |
+| `/ae rxp focus` | Switches between step quests and all quests. Add `on`, `only`, or `steps` for step quests. Add `off` or `all` for all quests. `track` and `tracker` work in place of `focus`. |
+| `/ae rxp reset` | Runs **Reset quest choices**. `forget` works in place of `reset`. |
+
+The tracking commands work while the module runs. `/ae rxp focus`, `/ae rxpfocus`, and `/ae RXP-Focus` do the same thing. `/ae focus` works while no other running module has a `focus` command.
+
+These shortcuts work while the module runs.
+
+| Shortcut | Same as |
+| --- | --- |
+| `/rxpfocus` | `/ae rxp focus` |
+| `/rxpfocus all` | `/ae rxp focus all` |
+| `/rxpfocus reset` | `/ae rxp reset` |
+
+Use `/ae rxp reset` for quest choices and `/ae reset` for the window.
+
+</details>
 
 ## Installing
 
-The AllExtensions download includes all three folders. To install from this repository,
-copy `AllExtensions_RestedXP` and any integration folders you want into `Interface\AddOns`,
-next to `AllExtensions`. Restart the game.
+The RestedXP module's download includes all three folders. Install the AllExtensions core separately. To install from this repository, copy `AllExtensions_RestedXP` into `Interface\AddOns`, next to `AllExtensions`.
+
+| Optional folder | Needs | What it adds |
+| --- | --- | --- |
+| `AllExtensions_RestedXP_Questie` | The RestedXP module and Questie | Remembers quests you untrack in Questie's tracker. Adds map and minimap marks, icon tooltips, a lower-level quest filter, and middle-click for quest chains. |
+| `AllExtensions_RestedXP_Almanac` | The RestedXP module and Almanac | Quest chains and RXP marks in Almanac. |
+
+Copy the integration folders you want into the same place and restart the game. Each integration has its own section and switch on the RestedXP module's page.
 
 ## Working on it
 
@@ -27,11 +88,9 @@ Clone AllExtensions and this module into the same parent folder.
     git clone https://github.com/AllExtensions/AllExtensions
     git clone https://github.com/AllExtensions/AllExtensions_RestedXP
 
-The offline tests, build script, and install script are in `AllExtensions`. They read this
-module from `AllExtensions_RestedXP` next to it.
+The offline tests, build script, and install script are in `AllExtensions`. They read this module from `AllExtensions_RestedXP` next to it.
 
-See the [module author guide](https://github.com/AllExtensions/AllExtensions/blob/HEAD/docs/MODULES.md)
-for the module API and how to fork a module or integration.
+For the module API and how to fork a module or integration, see the [module author guide](https://github.com/AllExtensions/AllExtensions/blob/HEAD/docs/MODULES.md).
 
 ## License
 
