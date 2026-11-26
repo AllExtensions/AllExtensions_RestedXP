@@ -16,6 +16,9 @@
 ## X-AllExtensions-Conflicts: RXPQuestFocus
 ## X-License: MIT
 ## X-Website: https://github.com/AllExtensions/AllExtensions
+## X-Curse-Project-ID: 1834958
+## X-Curse-Required: allextensions, restedxp-guide
+## X-Curse-Optional: questie, almanac
 
 QuestFocus.lua
 GuideAhead.lua
