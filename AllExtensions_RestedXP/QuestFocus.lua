@@ -2122,8 +2122,8 @@ M:Command({
 --@end-do-not-package@
 
 -- The command of the standalone RXP Quest Focus addon, for those who know it by heart:
--- "/rxpfocus reset" is "/ae rxp reset", and a word that is no command of this tab is
--- one for focus ("/rxpfocus", "/rxpfocus all"). Anything else opens the tab.
+-- "/rxpfocus reset" is "/ae rxp reset", and a word that is no command of this module is
+-- one for focus ("/rxpfocus", "/rxpfocus all"). Anything else opens the module's page.
 SLASH_ALLEXTENSIONS_RXPFOCUS1 = "/rxpfocus"
 SlashCmdList.ALLEXTENSIONS_RXPFOCUS = function(msg)
     msg = msg or ""
