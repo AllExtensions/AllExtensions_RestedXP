@@ -171,9 +171,9 @@ end
 
 I:Feature({
     id = "chain-click",
-    label = "Quest chain on middle-click",
-    desc = "Middle-click a Questie quest icon to open its chain in Almanac.",
-    tip = "Turn on \"Quest chains in Almanac\" in the Almanac integration. If Almanac has no chain for the quest, it searches by quest name.",
+    label = "Open quest chains from quest icons",
+    desc = "Opens a quest's chain in Almanac when you middle-click its icon.",
+    tip = "Needs \"Open quest chains\" in Almanac. If Almanac has no chain for the quest, it searches by quest name.",
     perCharacter = true,
     start = function(f)
         Each(function(icon)

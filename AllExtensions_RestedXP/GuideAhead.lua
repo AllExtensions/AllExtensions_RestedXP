@@ -667,7 +667,7 @@ end
 M:Feature({
     id = "marks",
     label = "Mark quests needed later",
-    desc = "Marks quests needed later in NPC quest lists and quest details.",
+    desc = "Shows the RXP mark in NPC quest lists and quest details.",
     tip = "The mark shows which guide and step need the quest or its chain. Marks cover the current and later guides in the same group. In a side guide, they follow the leveling guide you'll return to.",
     default = ns.Legacy("marks") ~= false,
     perCharacter = true,

@@ -2002,7 +2002,7 @@ M:Feature({
 M:Feature({
     id = "step-quests",
     label = "Track only step quests",
-    desc = "The quest tracker follows the guide's current steps.",
+    desc = "Updates the quest tracker each time the guide changes steps.",
     tip = "Same as /ae rxp focus. In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked.",
     default = was("focused") == true,
     perCharacter = true,
@@ -2015,7 +2015,7 @@ M:Feature({
 })
 
 M:Action({
-    label = "Reset quest choices", button = "Reset",
+    label = "Quest choices", button = "Reset",
     desc = "Forgets which quests you chose to track, untrack or keep.",
     run = ResetChoices,
 })
@@ -2082,7 +2082,7 @@ local function PanelFeature(id, old, label, desc, tip)
         off = function() changed(false) end,
     })
 end
-PanelFeature("missing", "showMissing", "Missing quests", "Lists step quests missing from your quest log, except those in Unavailable quests.",
+PanelFeature("missing", "showMissing", "Missing quests", "Lists step quests in neither your quest log nor Unavailable quests.",
     "Each row shows earlier quests still to do and your next action. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.")
 PanelFeature("unavailable", "showUnavailable", "Unavailable quests", "Lists step quests that need a higher level for the next quest you pick up.",
     "Each row shows the level you need for the next quest. Click a row with a known location to route there. The row goes away when you reach the level it shows.")

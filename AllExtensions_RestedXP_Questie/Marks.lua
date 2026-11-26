@@ -208,15 +208,15 @@ local function BadgeFeature(id, where, old, label, desc)
         end,
     })
 end
-BadgeFeature("map-marks", "map", "questie-map", "Marks on map icons",
-    "Marks Questie's map \"!\" icons for quests needed later.")
-BadgeFeature("minimap-marks", "minimap", "questie-minimap", "Marks on minimap icons",
-    "Marks Questie's minimap \"!\" icons for quests needed later.")
+BadgeFeature("map-marks", "map", "questie-map", "Mark map icons",
+    "Shows the RXP mark on \"!\" map icons of quests the guide needs later.")
+BadgeFeature("minimap-marks", "minimap", "questie-minimap", "Mark minimap icons",
+    "Shows the RXP mark on \"!\" minimap icons of quests the guide needs later.")
 
 local tipHooked = {}
 I:Feature({
     id = "tooltips",
-    label = "Guide steps in icon tooltips",
+    label = "Show guide steps in icon tooltips",
     desc = "Adds guide steps to Questie tooltips for quests needed later.",
     default = rxp.Legacy("questie-tooltips") ~= false,
     perCharacter = true,

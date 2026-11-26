@@ -62,8 +62,8 @@ end
 
 I:Feature({
     id = "chains",
-    label = "Quest chains in Almanac",
-    desc = "Middle-click a quest row in a guide panel to open its chain in Almanac.",
+    label = "Open quest chains",
+    desc = "Opens a quest's chain in Almanac when you middle-click its row in a guide panel.",
     perCharacter = true,
     start = function(f) chains = f end,
     on = function() rxp.Chain = { Open = OpenChain, hint = "Middle-click: open chain in Almanac" } end,
@@ -187,8 +187,8 @@ end
 
 I:Feature({
     id = "marks",
-    label = "Marks in Almanac",
-    desc = "Marks quests the guide needs later in Almanac's lists and tooltips.",
+    label = "Mark quests needed later",
+    desc = "Shows the RXP mark in Almanac's lists and tooltips.",
     default = rxp.Legacy("almanac-marks") ~= false,
     perCharacter = true,
     start = function(f)
