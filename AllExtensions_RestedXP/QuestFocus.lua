@@ -2003,7 +2003,7 @@ M:Feature({
     id = "step-quests",
     label = "Track only step quests",
     desc = "Updates the quest tracker each time the guide changes steps.",
-    tip = "Same as /ae rxp focus. In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked.",
+    tip = "In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked.",
     default = was("focused") == true,
     perCharacter = true,
     -- At login the mode is as you left it, with your choices. Switched in the middle of a
@@ -2017,6 +2017,7 @@ M:Feature({
 M:Action({
     label = "Quest choices", button = "Reset",
     desc = "Forgets which quests you chose to track, untrack or keep.",
+    command = "reset",
     run = ResetChoices,
 })
 

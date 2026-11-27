@@ -6,7 +6,7 @@
 ## IconTexture: Interface\Icons\INV_Scroll_03
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions, RXPGuides
-## X-AllExtensions-API: 1
+## X-AllExtensions-API: 2
 ## X-AllExtensions-Module: rxp
 ## X-AllExtensions-Name: RestedXP
 ## X-AllExtensions-Addon: RXPGuides

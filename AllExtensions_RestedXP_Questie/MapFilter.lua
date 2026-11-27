@@ -173,7 +173,8 @@ I:Feature({
     id = "chain-click",
     label = "Open quest chains from quest icons",
     desc = "Opens a quest's chain in Almanac when you middle-click its icon.",
-    tip = "Needs \"Open quest chains\" in Almanac. If Almanac has no chain for the quest, it searches by quest name.",
+    tip = "If Almanac has no chain for the quest, it searches by quest name.",
+    needs = "almanac/chains",
     perCharacter = true,
     start = function(f)
         Each(function(icon)
