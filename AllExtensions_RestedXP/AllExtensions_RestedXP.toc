@@ -2,7 +2,7 @@
 ## Title: AllExtensions: RestedXP
 ## Notes: Updates your quest tracker for the current steps and shows which quests the guide needs.
 ## Author: Oldkisik
-## Version: 1.0.0
+## Version: 1.1.0
 ## IconTexture: Interface\Icons\INV_Scroll_03
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions, RXPGuides
