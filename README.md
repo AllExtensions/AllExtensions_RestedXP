@@ -16,8 +16,8 @@ Your quest choices and feature switches are saved per character. The module and 
 
 Turn on **Show guide panels** to see lists under the RestedXP Guides window. Each panel has its own switch.
 
-- **Missing quests** lists step quests missing from your quest log, except those in **Unavailable quests**. Each row shows earlier quests you still need and what to do next. Click the row to route to a known location. Click its circle to skip the quest in the guide without confirmation. If the guide can't skip it, the circle hides the row until the step changes.
-- **Unavailable quests** lists step quests when your level is too low for the next quest you need to pick up. The row shows the level you need. Click it to route to a known location. The row leaves this panel when you reach that level.
+- **Missing quests** lists step quests to pick up now that are missing from your quest log. Each row names the pickup location or the item that starts the quest, if known. In this panel and **Unavailable quests**, click a row with a known location to route there. Click its circle to skip the quest in the guide without confirmation. If the guide can't skip it, the circle hides the row until the step changes.
+- **Unavailable quests** lists step quests you can't pick up now. For a chain, the row shows how many quests come first and what to do next. It shows the level you need if the next quest needs a higher level, or names the quest you completed instead if you're locked out. Once you can pick up the quest, it moves to **Missing quests** unless the current steps already tell you to pick it up.
 - **Quests not needed** lists quests in your quest log that the guide doesn't need later. It leaves out finished quests and dungeon quests. Click a row to abandon the quest or its circle to keep it. Abandoning one quest and choosing **Abandon all** both ask first.
 
 Outside combat, right-click a row to open quest details. If the quest is missing, the row opens the latest quest in its chain that is in your quest log. At least one quest from the chain must be in your quest log.

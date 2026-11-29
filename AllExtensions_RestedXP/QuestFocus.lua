@@ -11,11 +11,11 @@
 --   show all: untrack a quest yourself -> it stays untracked there, across switches
 --   focus:    track/untrack yourself   -> lasts until you switch mode (focus starts clean)
 --
--- A small panel under the RXP guide window lists quests the active steps need but you
--- cannot do (not in the log, or the chain before them was skipped). A second panel above it lists
--- the ones your level is too low for: the next quest to pick up needs a higher level. Each line
--- shows how
--- many chain quests are left to catch up and where the chain starts. Clicking a line routes
+-- A small panel under the RXP guide window lists quests the active steps need that are not in
+-- your log and that you can pick up now, with where to pick them up. A second panel above it
+-- lists the ones you can't pick up yet: earlier chain quests come first (the line shows how
+-- many are left to catch up and where the chain starts), your level is too low (the line shows
+-- the level), or another quest locked it out. Clicking a line routes
 -- there (the shared route job: Shortest Path Forever, else TomTom, else the game's map pin);
 -- its RXP-style skip circle skips the quest's elements in RXP too (ticks RXP's own circles),
 -- so the step moves on once nothing else in it is open.
@@ -318,9 +318,13 @@ local function QuestXPValue(id)
     return QD.XP(id)
 end
 
+-- The game's BreakUpLargeNumbers returns a number below 1000 as a number.
+local function FormatNumber(n)
+    return tostring(BreakUpLargeNumbers and BreakUpLargeNumbers(n) or n)
+end
+
 local function FormatXP(xp)
-    local text = BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or tostring(xp)
-    return text .. " XP"
+    return FormatNumber(xp) .. " XP"
 end
 
 -- The level the quest needs when yours is lower (the game doesn't offer it yet), else nil.
@@ -441,21 +445,22 @@ local function ZoneName(map)
 end
 
 -- Panels -------------------------------------------------------------------
--- Three panels sit on top of RXP's step frames, bottom to top: missing quests, unavailable
--- quests (your level is too low for the next quest to pick up) and quests the guide no
+-- Three panels sit on top of RXP's step frames, bottom to top: missing quests (you can pick
+-- them up now), unavailable quests (earlier chain quests come first, your level is too low
+-- for the next quest to pick up, or another quest locked them out) and quests the guide no
 -- longer needs.
 
 local NEEDS_QUEST = { turnin = true, complete = true, collect = true }
 local MAX_ROWS = 6
 local dismissed = {}   -- questID -> true, skipped with the circle until the step changes
 local entries = {}     -- missing-quest rows
-local unavailable = {} -- unavailable-quest rows: the same entries, blocked by your level
+local unavailable = {} -- unavailable-quest rows: the same entries, ones you can't pick up yet
 local unneeded = {}    -- not-needed rows
 --@do-not-package@
 local demo             -- /ae rxp demo: fake missing and unavailable rows while on
 --@end-do-not-package@
 local CheckMissing   -- defined below; the skip circle calls it
-local LaterUses      -- defined below; the missing-quest tooltip shows what skipping costs
+local LaterUses      -- defined below; the missing-quest tooltip lists the later quests that need this one
 
 -- Skips a quest in RXP the way its own skip circle does (addon.ActiveStepElementPostClick):
 -- every open element of the active steps for this quest gets element.skip (OnComplete first,
@@ -529,20 +534,23 @@ local function Describe(entry, inLog)
             "|cff999999You completed |r" .. LevelPrefix(entry.locked) .. "|cff999999" .. QuestName(entry.locked)
                 .. " instead|r", nil, "locked"
     end
-    -- With nothing behind, the chain is just this quest: its level, if too low, says why.
-    local need = behind == 0 and not inLog[start] and NeedsLevel(start)
+    -- Line 1 says what holds the quest back only where line 2 and the panel's title don't.
     if behind > 0 then
         line1 = line1 .. string.format(" %s%d quest%s behind|r", warn, behind, behind == 1 and "" or "s")
-    elseif need then
-        line1 = line1 .. " " .. warn .. "needs level " .. need .. "|r"
-    else
-        line1 = line1 .. " " .. warn .. "not in quest log|r"
     end
 
     -- Line 2: "Action: [lvl] chain start - place". The quest is named only when it isn't
     -- line 1's quest.
     local spots, action = Target(entry, inLog)
     local spot = Nearest(spots)
+    local first = behind > 0 and (LevelPrefix(start) .. QuestName(start)) or nil
+    -- A level you don't have yet takes the action's place: nothing to do until then.
+    local level = not inLog[start] and NeedsLevel(start)
+    if level then
+        local line2 = warn .. "Needs level " .. level .. "|r"
+        if first then line2 = line2 .. " for " .. first end
+        return line1, line2, spot, action
+    end
     local verb = (action == "turn in" and "Turn in") or (action == "in log" and "Finish")
         or "Pick up"
     -- Who or what, colored as RXP colors them in its steps: NPC green, object, item; the
@@ -561,10 +569,8 @@ local function Describe(entry, inLog)
             or "|cff999999location unknown|r"
     end
     local line2 = verb .. ": "
-    if behind > 0 then line2 = line2 .. LevelPrefix(start) .. QuestName(start) .. " - " end
+    if first then line2 = line2 .. first .. " - " end
     line2 = line2 .. place
-    local level = not need and not inLog[start] and NeedsLevel(start) -- line 1 has it already
-    if level then line2 = line2 .. " " .. warn .. "needs level " .. level .. "|r" end
     return line1, line2, spot, action
 end
 
@@ -719,6 +725,18 @@ local function FollowUps(id, inLog)
         end
     end
     return list
+end
+
+-- The tooltip note for a quest no later step needs: where it stands in its chain. A quest for
+-- another race or class does not count as after it. nil while nothing is known: no quest
+-- before it, and the index of the quests after each quest is still being built.
+local function ChainNote(id)
+    local before = next(Ancestors(id)) ~= nil
+    if not followers then return before and "No later steps continue the chain" or nil end
+    for _, f in ipairs(followers[id] or {}) do
+        if ForMe(f) then return "No later steps continue the chain" end
+    end
+    return before and "Last quest in the chain" or "Not part of a chain"
 end
 
 -- Quests something ahead of you still needs, chains included.
@@ -1212,7 +1230,7 @@ end
 
 -- Tooltips ------------------------------------------------------------------------
 -- Both panels use the same pieces: the quest with level and XP, its chain (done quests
--- included), one short "Lose N quests, ~X XP" line and grey hints.
+-- included) under one line with the chain's XP, and grey hints.
 
 local TIP_LIST, TIP_NOTE, TIP_XP = { 0.9, 0.9, 0.9 }, { 0.6, 0.6, 0.6 }, { 0.6, 0.8, 1 }
 
@@ -1224,13 +1242,15 @@ end
 
 local DONE_CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t" -- the game's green ready-check tick
 
-local function TipQuest(indent, id, mark, done)
+-- locked: another quest you did locked this one out, so it shows no XP to get.
+local function TipQuest(indent, id, mark, done, locked)
     if done then
         -- Done: greyed out, with a green check where the XP would be.
         GameTooltip:AddDoubleLine(indent .. LevelPrefix(id) .. QuestName(id), DONE_CHECK, 0.6, 0.6, 0.6, 1, 1, 1)
         return
     end
-    GameTooltip:AddDoubleLine(indent .. LevelName(id) .. (mark or ""), XPText(id),
+    if locked then mark = (mark or "") .. " " .. Warn() .. "can't pick up|r" end
+    GameTooltip:AddDoubleLine(indent .. LevelName(id) .. (mark or ""), locked and "" or XPText(id),
         TIP_LIST[1], TIP_LIST[2], TIP_LIST[3], TIP_XP[1], TIP_XP[2], TIP_XP[3])
 end
 
@@ -1242,24 +1262,34 @@ local function TipNote(text, good)
     end
 end
 
--- Tooltip layout: the quest (and why it's listed), then sections (chain, loss, hints), each
--- opened by one blank line. Only these helpers add blank lines.
+-- Tooltip layout: the quest (and why it's listed), then sections (chain, needed later, hints),
+-- each opened by one blank line. Only these helpers add blank lines.
 local function TipSection()
     GameTooltip:AddLine(" ")
 end
 
--- "Lose 3 quests, ~3,400 XP" (XP left out when Questie knows none).
-local function TipLoss(ids)
-    TipSection()
-    local xpTotal, unknown = 0, 0
-    for _, id in ipairs(ids) do
-        local xp = QuestXPValue(id)
-        if xp then xpTotal = xpTotal + xp else unknown = unknown + 1 end
+-- "Chain: 4,000 / 6,000 XP" and at the right "2,000 XP available": the XP of the done quests,
+-- of all the chain's quests, and of those still to do. A quest another quest locked out
+-- counts in neither. A sum ends in "+" when Questie has no XP for one of its quests; with no
+-- XP at all the line is "Chain:".
+local function TipChainTitle(all, isDone, isLocked)
+    local done, left, doneOpen, leftOpen = 0, 0, "", ""
+    for _, q in ipairs(all) do
+        local xp = QuestXPValue(q)
+        if isDone[q] then
+            if xp then done = done + xp else doneOpen = "+" end
+        elseif not isLocked[q] then
+            if xp then left = left + xp else leftOpen = "+" end
+        end
     end
-    local n = #ids
-    local text = string.format("Lose %d quest%s", n, n == 1 and "" or "s")
-    if xpTotal > 0 then text = text .. ", ~" .. FormatXP(xpTotal) .. (unknown > 0 and "+" or "") end
-    GameTooltip:AddLine(text, 1, 0.55, 0.25)
+    if done + left == 0 then
+        GameTooltip:AddLine("Chain:", 1, 1, 1)
+        return
+    end
+    local totalOpen = (doneOpen ~= "" or leftOpen ~= "") and "+" or ""
+    GameTooltip:AddDoubleLine(
+        string.format("Chain: %s%s / %s%s XP", FormatNumber(done), doneOpen, FormatNumber(done + left), totalOpen),
+        FormatNumber(left) .. leftOpen .. " XP available", 1, 1, 1, TIP_XP[1], TIP_XP[2], TIP_XP[3])
 end
 
 local function TipHints(hints)
@@ -1310,23 +1340,26 @@ local function DoneBefore(id)
     return list
 end
 
--- "Chain:" and its quests, in Almanac's order and indented by depth like its focused chain.
--- More than 4 done quests: the earliest fold into one line, keeping the last 3.
+-- The chain's title line and its quests, in Almanac's order and indented by depth like its
+-- focused chain. More than 4 done quests: the earliest fold into one line, keeping the last 3.
 local function TipChain(done, rest, marks)
     if #done + #rest <= 1 then return end
     TipSection()
-    local isDone, all = {}, {}
+    local isDone, isLocked, all = {}, {}, {}
     for _, q in ipairs(done) do
         isDone[q] = true
         all[#all + 1] = q
     end
     for _, q in ipairs(rest) do
-        if not isDone[q] then all[#all + 1] = q end
+        if not isDone[q] then
+            all[#all + 1] = q
+            isLocked[q] = LockedBy(q) ~= nil
+        end
     end
     ChainSort(all)
     local base = math.huge
     for _, q in ipairs(all) do base = math.min(base, Depth(q)) end
-    GameTooltip:AddLine("Chain:", 1, 1, 1)
+    TipChainTitle(all, isDone, isLocked)
     local fold = #done > 4 and (#done - 3) or 0
     if fold > 0 then TipNote(string.format("  %d earlier quests completed", fold)) end
     local folded, shown = 0, 0
@@ -1339,7 +1372,7 @@ local function TipChain(done, rest, marks)
                 TipNote(string.format("  ...and %d more", #all - fold - 12))
                 break
             end
-            TipQuest("  " .. string.rep("  ", Depth(q) - base), q, marks[q], isDone[q])
+            TipQuest("  " .. string.rep("  ", Depth(q) - base), q, marks[q], isDone[q], isLocked[q])
         end
     end
 end
@@ -1351,19 +1384,11 @@ local function RowTooltip(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddDoubleLine(LevelName(entry.id), XPText(entry.id), 1, 1, 1, TIP_XP[1], TIP_XP[2], TIP_XP[3])
 
-    -- Skipping costs this quest, the chain quests before it that aren't in your log, and every
-    -- later quest (this guide and the next ones) that needs it. Each counted once. Shown first,
-    -- then the chain, then where the guide needs those later quests.
+    -- The later quests (this guide and the next ones) that need this one: a note under the
+    -- quest when there are none, else their own section after the chain.
     local ok, here, later, order = pcall(LaterUses, entry.id)
     local quests = {}
     if ok then
-        local lost, lostSeen = {}, {}
-        local function Lose(id)
-            if lostSeen[id] or inLog[id] or QuestDone(id) then return end
-            lostSeen[id] = true
-            lost[#lost + 1] = id
-        end
-        for _, q in ipairs(entry.chain) do Lose(q) end
         -- Later quests in this guide, one line each with its steps (several steps often share one).
         local byId = {}
         for _, use in ipairs(here) do
@@ -1374,15 +1399,10 @@ local function RowTooltip(row)
                 quests[#quests + 1] = q
             end
             q.steps[#q.steps + 1] = use.step
-            Lose(use.id)
         end
-        for _, name in ipairs(order) do
-            for _, use in ipairs(later[name].uses) do Lose(use.id) end
-        end
-        TipLoss(lost)
-        if #quests == 0 and #order == 0 then
-            TipNote("  Nothing later needs it", true)
-        end
+        -- Without quest data a later step's quest may come after this one unseen: no note then.
+        local note = #quests == 0 and #order == 0 and QD.Ready() and ChainNote(entry.id)
+        if note then TipNote(note, true) end
     end
 
     -- Chain: what you did, then the quests to catch up (entry.chain ends with this one).
@@ -1434,7 +1454,6 @@ local function RowTooltip(row)
     if row.spot then hints[#hints + 1] = "Click: route to it" end
     hints[#hints + 1] = "Right-click: open quest details"
     if shared.Chain then hints[#hints + 1] = shared.Chain.hint end
-    hints[#hints + 1] = "Circle: skip in the guide, or hide until the step changes"
     TipHints(hints)
     GameTooltip:Show()
 end
@@ -1453,23 +1472,20 @@ local function UnneededTooltip(row)
         TipNote("Not in this guide")
     end
 
-    -- Abandoning costs this quest and the follow-ups you could still do (RXP doesn't route you
-    -- to them); then the chain: what you did, this quest, those follow-ups.
+    -- The chain: what you did, this quest, and the follow-ups you could still do (RXP doesn't
+    -- route you to them).
     local after = FollowUps(entry.id, inLog)
     local rest = { entry.id }
     for _, q in ipairs(after or {}) do rest[#rest + 1] = q end
-    if after then
-        TipLoss(rest)
-        if #after == 0 then TipNote("  No follow-ups found", true) end
-    else
-        TipSection()
+    if not after then
         TipNote("Follow-ups are still loading. Hover again in a moment.")
+    elseif #after == 0 then
+        TipNote("No follow-ups found", true)
     end
     TipChain(DoneBefore(entry.id), rest, { [entry.id] = " |cff999999(this quest)|r" })
 
     local hints = { "Click: abandon (asks first)", "Right-click: open quest details" }
     if shared.Chain then hints[#hints + 1] = shared.Chain.hint end
-    hints[#hints + 1] = "Circle: keep this quest"
     TipHints(hints)
     GameTooltip:Show()
 end
@@ -1693,6 +1709,8 @@ end
 -- A second row: the nearest quest the guide picks up that your level doesn't allow yet,
 -- one with a known giver if there is one. A guide at your level often has none: then the
 -- next guides' pick-ups, then any quest the later guides of the group need.
+-- Both are unavailable rows. The missing row: the nearest quest of the guide with no quest
+-- before it, a known giver and a level you have.
 
 local function BuildDemo()
     local guide = RXP and RXP.currentGuide
@@ -1703,8 +1721,8 @@ local function BuildDemo()
     for i = current, #steps do order[#order + 1] = i end
     for i = 1, math.min(current - 1, #steps) do order[#order + 1] = i end
 
-    local best, low, lowPlaced, memo, checked = nil, nil, false, {}, {}
-    local function done() return best and #best.chain == 3 and lowPlaced end
+    local best, plain, low, lowPlaced, memo, checked = nil, nil, nil, false, {}, {}
+    local function done() return best and #best.chain == 3 and plain and lowPlaced end
     local function considerLow(id)
         if lowPlaced or not ForMe(id) or not NeedsLevel(id) then return end
         lowPlaced = #QD.Starts(id) > 0
@@ -1719,11 +1737,13 @@ local function BuildDemo()
                     checked[id] = true
                     if e.tag == "accept" then considerLow(id) end
                     if ForMe(id) then
-                        if not (best and #best.chain == 3) then
+                        if not (best and #best.chain == 3 and plain) then
                             local chain = Chain(id, {}, memo, {})
                             if #chain >= 3 and #QD.Starts(chain[1]) > 0
                                 and (not best or #chain < #best.chain) then
                                 best = { id = id, chain = chain }
+                            elseif #chain == 1 and not plain and not NeedsLevel(id) and #QD.Starts(id) > 0 then
+                                plain = { id = id, chain = chain }
                             end
                         end
                     end
@@ -1746,23 +1766,23 @@ local function BuildDemo()
         end
     end
     local list = {}
+    if plain then list[#list + 1] = plain end
     if best then list[#list + 1] = best end
     if low and not (best and best.id == low.id) then list[#list + 1] = low end
     return #list > 0 and list or nil
 end
 --@end-do-not-package@
 
--- An entry belongs on the unavailable panel when the next quest to pick up (the quest itself,
--- or the first chain quest you haven't picked up) needs a higher level than yours. Quests
--- another quest locked out stay missing: no level opens them.
-local function Unavailable(entry, inLog)
-    local start = entry.chain[1]
-    return not entry.locked and not inLog[start] and NeedsLevel(start) ~= nil
+-- An entry belongs on the unavailable panel when you can't pick its quest up now: earlier
+-- chain quests come first, your level is too low for it, or another quest locked it out.
+-- The missing panel keeps the quests you can pick up.
+local function Unavailable(entry)
+    return entry.locked ~= nil or #entry.chain > 1 or NeedsLevel(entry.id) ~= nil
 end
 
 -- Puts an entry on its panel, if that panel is on.
-local function Place(entry, inLog)
-    if Unavailable(entry, inLog) then
+local function Place(entry)
+    if Unavailable(entry) then
         if shown.unavailable then unavailable[#unavailable + 1] = entry end
     elseif shown.missing then
         entries[#entries + 1] = entry
@@ -1781,7 +1801,7 @@ function CheckMissing()
         wipe(entries)
         wipe(unavailable)
         for _, entry in ipairs(demo) do
-            if not dismissed[entry.id] then Place(entry, {}) end
+            if not dismissed[entry.id] then Place(entry) end
         end
         if #entries + #unavailable == 0 then demo = nil else Render({}) return end
     end
@@ -1858,7 +1878,7 @@ function CheckMissing()
                 if (NEEDS_QUEST[tag] and not pickedUpHere[id]) or Behind(chain, id) or locked
                     or NeedsLevel(id) then
                     seen[id] = true
-                    Place({ id = id, chain = chain, locked = locked }, inLog)
+                    Place({ id = id, chain = chain, locked = locked })
                 end
             end
         end
@@ -1931,7 +1951,6 @@ ns.DoneBefore = DoneBefore
 ns.TipQuest = TipQuest
 ns.TipNote = TipNote
 ns.TipSection = TipSection
-ns.TipLoss = TipLoss
 ns.TipHints = TipHints
 ns.TipChain = TipChain
 ns.TIP_XP = TIP_XP
@@ -2083,10 +2102,10 @@ local function PanelFeature(id, old, label, desc, tip)
         off = function() changed(false) end,
     })
 end
-PanelFeature("missing", "showMissing", "Missing quests", "Lists step quests in neither your quest log nor Unavailable quests.",
-    "Each row shows earlier quests still to do and your next action. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.")
-PanelFeature("unavailable", "showUnavailable", "Unavailable quests", "Lists step quests that need a higher level for the next quest you pick up.",
-    "Each row shows the level you need for the next quest. Click a row with a known location to route there. The row goes away when you reach the level it shows.")
+PanelFeature("missing", "showMissing", "Missing quests", "Lists step quests to pick up now that are missing from your quest log.",
+    "The row names the pickup location or item if known. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.")
+PanelFeature("unavailable", "showUnavailable", "Unavailable quests", "Lists step quests you can't pick up now and shows why.",
+    "For a chain, the row shows how many quests come first and what to do next. If the next quest needs a higher level, the row shows that level. If you're locked out, the row names the quest you completed instead. Click a row with a known location to route there.")
 PanelFeature("unneeded", "showUnneeded", "Quests not needed", "Lists quests in your quest log that the guide doesn't need later.",
     "Finished quests and dungeon quests stay off this list. Click a row to abandon its quest or its circle to keep it. Abandon and \"Abandon all\" ask first.")
 
@@ -2113,7 +2132,7 @@ M:Command({
             if list then
                 demo = list
             elseif UIErrorsFrame then
-                UIErrorsFrame:AddMessage("Can't find a quest chain of at least 3 quests for the demo.", 1, 0.3, 0.3)
+                UIErrorsFrame:AddMessage("Can't find quests in this guide for the demo.", 1, 0.3, 0.3)
             end
         end
         wipe(dismissed)

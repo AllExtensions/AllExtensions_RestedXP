@@ -66,7 +66,7 @@ I:Feature({
     desc = "Opens a quest's chain in Almanac when you middle-click its row in a guide panel.",
     perCharacter = true,
     start = function(f) chains = f end,
-    on = function() rxp.Chain = { Open = OpenChain, hint = "Middle-click: open chain in Almanac" } end,
+    on = function() rxp.Chain = { Open = OpenChain, hint = "Middle-click: open in Almanac" } end,
     off = function() rxp.Chain = nil end,
 })
 

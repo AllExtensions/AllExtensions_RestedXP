@@ -6,8 +6,8 @@ Needs: RestedXP Guides
 
 The guide panels sit below the RestedXP Guides window.
 
-- **Missing quests** — see which step quests you missed and pick them up or skip them in the guide
-- **Unavailable quests** (needs Questie) — the level you need if you're too low to pick up the next quest
+- **Missing quests** — see which step quests to pick up now
+- **Unavailable quests** (needs Questie) — see why you can't pick up a step quest
 - **Quests not needed** — make room in your quest log by abandoning quests the guide doesn't need later
 
 ## Quest marks
