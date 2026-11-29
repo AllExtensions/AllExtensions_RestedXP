@@ -2021,7 +2021,8 @@ M:Feature({
     id = "step-quests",
     label = "Track only step quests",
     desc = "Updates the quest tracker each time the guide changes steps.",
-    tip = "In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked.",
+    tip = "Quests you track or untrack yourself stay that way until you change guides or turn this off. "
+        .. "Turning it off tracks every quest in your quest log again, except the ones you untracked while it was off.",
     default = was("focused") == true,
     perCharacter = true,
     -- At login the mode is as you left it, with your choices. Switched in the middle of a

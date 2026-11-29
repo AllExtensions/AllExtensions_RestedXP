@@ -6,8 +6,8 @@ Track the quests your guide needs now and see which quests to pick up for later 
 
 Step quests are the quests for the guide's current step and the side steps that run with it. The module uses the game's quest watch list.
 
-- Turn on **Track only step quests** to make the quest tracker follow the current steps. Turn it off to use all quests mode.
-- In step quests mode, your own tracking choices last until you switch modes or change guides. In all quests mode, quests you untrack stay untracked while they remain in your quest log.
+- Turn on **Track only step quests** to make the quest tracker follow the current steps. Quests you track or untrack yourself stay that way until you change guides or turn the switch off.
+- Turning the switch off tracks every quest in your quest log again, except the ones you untracked while it was off.
 - Click **Reset** beside **Quest choices** to forget which quests you chose to track, untrack, or keep.
 
 Your quest choices and feature switches are saved per character. The module and integration switches apply to your account.
