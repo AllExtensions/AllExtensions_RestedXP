@@ -727,14 +727,15 @@ local function FollowUps(id, inLog)
     return list
 end
 
--- The tooltip note for a quest no later step needs: where it stands in its chain. A quest for
--- another race or class does not count as after it. nil while nothing is known: no quest
--- before it, and the index of the quests after each quest is still being built.
-local function ChainNote(id)
+-- A row tooltip's note on where a quest stands in its chain; `open` is the note when a quest
+-- comes after it. A quest for another race or class does not count as after it. nil while
+-- nothing is known: no quest before it, and the index of the quests after each quest is
+-- still being built.
+local function ChainNote(id, open)
     local before = next(Ancestors(id)) ~= nil
-    if not followers then return before and "No later steps continue the chain" or nil end
+    if not followers then return before and open or nil end
     for _, f in ipairs(followers[id] or {}) do
-        if ForMe(f) then return "No later steps continue the chain" end
+        if ForMe(f) then return open end
     end
     return before and "Last quest in the chain" or "Not part of a chain"
 end
@@ -1401,7 +1402,8 @@ local function RowTooltip(row)
             q.steps[#q.steps + 1] = use.step
         end
         -- Without quest data a later step's quest may come after this one unseen: no note then.
-        local note = #quests == 0 and #order == 0 and QD.Ready() and ChainNote(entry.id)
+        local note = #quests == 0 and #order == 0 and QD.Ready()
+            and ChainNote(entry.id, "No later steps continue the chain")
         if note then TipNote(note, true) end
     end
 
@@ -1478,9 +1480,9 @@ local function UnneededTooltip(row)
     local rest = { entry.id }
     for _, q in ipairs(after or {}) do rest[#rest + 1] = q end
     if not after then
-        TipNote("Follow-ups are still loading. Hover again in a moment.")
+        TipNote("The rest of the chain is still loading. Hover again in a moment.")
     elseif #after == 0 then
-        TipNote("No follow-ups found", true)
+        TipNote(ChainNote(entry.id, "Rest of the chain is completed or in your quest log"), true)
     end
     TipChain(DoneBefore(entry.id), rest, { [entry.id] = " |cff999999(this quest)|r" })
 
