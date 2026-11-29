@@ -14,7 +14,7 @@ Your quest choices and feature switches are saved per character. The module and 
 
 ## Guide panels
 
-Turn on **Show guide panels** to see lists under the RestedXP Guides window. Each panel has its own switch.
+Turn on **Show guide panels** to see lists under the RestedXP Guides window. **Missing quests** and **Unavailable quests** share a switch, and **Quests not needed** has its own.
 
 - **Missing quests** lists step quests to pick up now that are missing from your quest log. Each row names the pickup location or the item that starts the quest, if known. In this panel and **Unavailable quests**, click a row with a known location to route there. Click its circle to skip the quest in the guide without confirmation. If the guide can't skip it, the circle hides the row until the step changes.
 - **Unavailable quests** lists step quests you can't pick up now. For a chain, the row shows how many quests come first and what to do next. It shows the level you need if the next quest needs a higher level, or names the quest you completed instead if you're locked out. Once you can pick up the quest, it moves to **Missing quests** unless the current steps already tell you to pick it up.

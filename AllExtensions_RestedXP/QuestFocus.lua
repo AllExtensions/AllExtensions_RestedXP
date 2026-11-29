@@ -81,7 +81,7 @@ local accepted = {}  -- questID -> GetTime() of QUEST_ACCEPTED (the game auto-wa
 local trackerHandle, panelsHandle
 local loggedIn = false -- PLAYER_LOGIN is over
 local focusOn = false  -- the feature "Track only step quests" is on
-local shown = {}       -- the guide panels that are on: shown.missing, .unavailable, .unneeded
+local shown = {}       -- the guide panels that are on: shown.missing (it has two panels), .unneeded
 
 -- RXP maps some guide quest IDs to the variant you actually have (faction/mirror quests).
 local function ResolveId(id)
@@ -1648,7 +1648,7 @@ function Render(inLog)
     end
     Draw(missingPanel, tabText, routing and "Stop route" or nil, entries, describe)
 
-    local n = shown.unavailable and #unavailable or 0
+    local n = shown.missing and #unavailable or 0
     tabText = n > 0 and ((n == 1 and "Unavailable quest" or ("Unavailable quests (" .. n .. ")")) .. suffix) or nil
     Draw(unavailablePanel, tabText, nil, unavailable, describe)
 end
@@ -1780,17 +1780,14 @@ local function Unavailable(entry)
     return entry.locked ~= nil or #entry.chain > 1 or NeedsLevel(entry.id) ~= nil
 end
 
--- Puts an entry on its panel, if that panel is on.
+-- Puts an entry on its panel. One switch turns both panels on.
 local function Place(entry)
-    if Unavailable(entry) then
-        if shown.unavailable then unavailable[#unavailable + 1] = entry end
-    elseif shown.missing then
-        entries[#entries + 1] = entry
-    end
+    local list = Unavailable(entry) and unavailable or entries
+    list[#list + 1] = entry
 end
 
 function CheckMissing()
-    if not (shown.missing or shown.unavailable) then
+    if not shown.missing then
         wipe(entries)
         wipe(unavailable)
         Render()
@@ -2033,12 +2030,18 @@ M:Feature({
     off = function() SetFocus(false) end,
 })
 
-M:Action({
-    label = "Quest choices", button = "Reset",
-    desc = "Forgets which quests you chose to track, untrack or keep.",
-    command = "reset",
-    run = ResetChoices,
-})
+-- The reset covers choices made in the tracker and in the panels, so its row is the last one
+-- of the module's section, in a block of its own. The last file of the TOC calls this after
+-- its own rows.
+function ns.DeclareReset()
+    M:Break()
+    M:Action({
+        label = "Quest choices", button = "Reset",
+        desc = "Forgets which quests you chose to track, untrack or keep.",
+        command = "reset",
+        run = ResetChoices,
+    })
+end
 
 M:Feature({
     id = "panels",
@@ -2087,8 +2090,9 @@ M:Feature({
     on = function() checkPending = false end,
 })
 
--- One feature per panel. Before login nothing is drawn: the first check comes a few
--- seconds after it, when RXP has its guide.
+-- One feature for the two panels of missing step quests (those you can pick up now, and the
+-- unavailable ones), one for the not-needed panel. Before login nothing is drawn: the first
+-- check comes a few seconds after it, when RXP has its guide.
 local function PanelFeature(id, old, label, desc, tip)
     local function changed(on)
         shown[id] = on
@@ -2102,10 +2106,8 @@ local function PanelFeature(id, old, label, desc, tip)
         off = function() changed(false) end,
     })
 end
-PanelFeature("missing", "showMissing", "Missing quests", "Lists step quests to pick up now that are missing from your quest log.",
-    "The row names the pickup location or item if known. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.")
-PanelFeature("unavailable", "showUnavailable", "Unavailable quests", "Lists step quests you can't pick up now and shows why.",
-    "For a chain, the row shows how many quests come first and what to do next. If the next quest needs a higher level, the row shows that level. If you're locked out, the row names the quest you completed instead. Click a row with a known location to route there.")
+PanelFeature("missing", "showMissing", "Missing and unavailable quests", "Lists step quests missing from your quest log in two panels.",
+    "Rows for quests to pick up now name the location or item if known. Other rows show the next quest in the chain, the level you need, or the quest you completed instead. Click a row with a known location to route there. Its circle can skip the quest in the guide immediately.")
 PanelFeature("unneeded", "showUnneeded", "Quests not needed", "Lists quests in your quest log that the guide doesn't need later.",
     "Finished quests and dungeon quests stay off this list. Click a row to abandon its quest or its circle to keep it. Abandon and \"Abandon all\" ask first.")
 
