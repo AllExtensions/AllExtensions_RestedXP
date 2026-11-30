@@ -709,5 +709,3 @@ M:Feature({
         for button in pairs(used) do Release(button) end
     end,
 })
-
-ns.DeclareReset()

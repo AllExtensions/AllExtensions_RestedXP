@@ -33,6 +33,11 @@ The quest tracker is the list of quests and objectives on the right side of your
 - **In a dungeon or prep guide** — marks and map icons still point to your leveling guide
 - **Quests not needed** — no suggestions to abandon quests during a side guide
 
+## Guide visibility
+
+- **Map pins and lines** — hide world map pins and lines, plus minimap pins, whenever you hide the guide
+- **Guide command** — use `/ae rxp guide hide` or `/ae rxp guide show` in a macro
+
 ## Integrations
 
 The module works without the optional addons listed below.
@@ -69,6 +74,7 @@ The module works without the optional addons listed below.
 | `/ae rxp` | Opens the RestedXP module. |
 | `/ae rxp focus` | Switches between step quests and all quests. Add `on`, `only`, or `steps` for step quests. Add `off` or `all` for all quests. `track` and `tracker` work in place of `focus`. |
 | `/ae rxp reset` | Forgets which quests you chose to track, untrack, or keep. `forget` works in place of `reset`. |
+| `/ae rxp guide` | Hides RestedXP Guides if it's shown and shows it if it's hidden. Add `hide` or `off` to hide it, or `show` or `on` to show it. `/ae guide` works if no other running module has a `guide` command. |
 
 The tracking commands work while the module runs. `/ae rxp focus`, `/ae rxpfocus`, and `/ae RXP-Focus` do the same thing. `/ae focus` works while no other running module has a `focus` command.
 

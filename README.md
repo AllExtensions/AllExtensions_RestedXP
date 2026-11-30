@@ -31,6 +31,14 @@ When you're away from the guide's route, an RXP mark shows which quests to pick 
 - **Mark quests needed later** adds marks to NPC quest lists and quest details. Each mark shows which guide and step need the quest or its chain.
 - Marks cover the current guide from the current step on, then later guides in the same group. In a side guide, the marks follow the leveling guide you'll return to.
 
+## Guide visibility
+
+On its own, RestedXP Guides leaves its map pins and lines visible when you hide it.
+
+- **Hide the guide's map pins and lines when you hide it** removes the guide's pins and lines from the world map and its pins from the minimap. Showing the guide again restores them with your usual pin settings.
+- The feature works with the RestedXP Guides minimap button, its menu, the guide's settings, and commands. It's on by default, and your choice is saved per character.
+- Use `/ae rxp guide hide` in a macro to hide the guide every time, or `/ae rxp guide show` to show it every time. With the feature off, these commands leave the pins and lines in place.
+
 ## Questie integration
 
 This integration adds guide information to Questie's map and minimap. Questie's tracker follows the game's quest watch list and keeps a list of its own. The integration reads that list. When you untrack a quest in Questie's tracker, the module remembers it as your choice.
@@ -55,6 +63,7 @@ This integration connects the guide panels to Almanac and shows which quests in 
 | `/ae rxp` | Opens the RestedXP module. |
 | `/ae rxp focus` | Switches between step quests and all quests. Add `on`, `only`, or `steps` for step quests. Add `off` or `all` for all quests. `track` and `tracker` work in place of `focus`. |
 | `/ae rxp reset` | Does the same as clicking **Reset** beside **Quest choices**. `forget` works in place of `reset`. |
+| `/ae rxp guide` | Hides RestedXP Guides if it's shown and shows it if it's hidden. Add `hide` or `off` to hide it, or `show` or `on` to show it. `/ae guide` works if no other running module has a `guide` command. |
 
 The tracking commands work while the module runs. `/ae rxp focus`, `/ae rxpfocus`, and `/ae RXP-Focus` do the same thing. `/ae focus` works while no other running module has a `focus` command.
 
