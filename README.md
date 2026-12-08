@@ -29,6 +29,7 @@ Questie supplies quest chains, levels, and locations. For routes, the core tries
 When you're away from the guide's route, an RXP mark shows which quests to pick up.
 
 - **Mark quests needed later** adds marks to NPC quest lists and quest details. Each mark shows which guide and step need the quest or its chain.
+- **Quest log**, under it, adds marks beside quest titles in the map's quest log.
 - Marks cover the current guide from the current step on, then later guides in the same group. In a side guide, the marks follow the leveling guide you'll return to.
 
 ## Questie integration

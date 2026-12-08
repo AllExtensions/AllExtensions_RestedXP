@@ -13,6 +13,7 @@
 --                                        hover for guide and step
 --   the quest text (Accept screen)        a tab above the window
 --   the map's quest details (right pane)  a tab at the top of the pane
+--   the map's quest log (right pane)      RXP logo after the title of each needed quest
 -- The module's integrations show the same answers elsewhere: on Questie's map icons and in
 -- their tooltips, and in Almanac. They ask through M.shared.Ahead and hear the signal
 -- "ahead-changed" when the answers may have changed.
@@ -23,9 +24,11 @@
 -- on the game's buttons; hover is read with IsMouseOver. Frames are made and anchored out of
 -- combat only.
 --
--- Changes no file of RXP. It uses the gossip ScrollBox elementData.info.questID and
--- QuestMapFrame_GetDetailQuestID. If an update renames one of them, that one mark stops
--- showing; errors are kept quietly (/dump AllExtensions.errors).
+-- Changes no file of RXP. It uses the gossip ScrollBox elementData.info.questID,
+-- QuestMapFrame_GetDetailQuestID, and for the quest log QuestScrollFrame,
+-- QuestLogQuests_GetQuestButton, QuestLogQuests_Update and the title buttons' Text. If an update
+-- renames one of them, that one mark stops showing; errors are kept quietly
+-- (/dump AllExtensions.errors).
 --
 -- Cost: each quest's answer is worked out once and kept until the step moves, a quest is turned
 -- in or the later guides finish reading.
@@ -463,6 +466,58 @@ local function UpdateTabs()
     end
 end
 
+-- The map's quest log: the logo after the title of each quest the guide needs -------------
+-- The logos are textures of one frame of ours over the list. It clips them, so a logo leaves
+-- with its row when the list scrolls.
+
+local logBox          -- our frame over the quest list
+local logIcons = {}   -- the game's title button -> our logo
+
+local function UpdateQuestLog()
+    local scroll = QuestMapFrame and QuestScrollFrame
+    if not (scroll and scroll:IsVisible() and QuestLogQuests_GetQuestButton) then
+        if logBox then logBox:Hide() end
+        return
+    end
+    if not logBox then
+        if InCombatLockdown() then return end
+        logBox = CreateFrame("Frame", nil, UIParent)
+        logBox:SetAllPoints(scroll)
+        logBox:SetClipsChildren(true)
+    end
+    logBox:SetFrameStrata(scroll:GetFrameStrata())
+    logBox:SetFrameLevel(scroll:GetFrameLevel() + 20)
+    local shown = {}
+    for _, id in ipairs(ns.QuestLogIds()) do
+        local button = A.Status(id) == "need" and QuestLogQuests_GetQuestButton(id)
+        local text = button and button.Text
+        if text then
+            local icon = logIcons[button]
+            if not icon then
+                icon = logBox:CreateTexture(nil, "OVERLAY")
+                icon:SetTexture(LOGO)
+                logIcons[button] = icon
+            end
+            local _, size = text:GetFont()
+            size = (size or 12) + 2
+            icon:SetSize(size, size)
+            icon:ClearAllPoints()
+            if (text:GetNumLines() or 1) > 1 then
+                icon:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT") -- wrapped title: the end of its last line
+            else
+                -- after the title; a title that fills its room gets the logo over its last letters
+                icon:SetPoint("LEFT", text, "LEFT", math.min(text:GetStringWidth() + 4, text:GetWidth() - size), 0)
+            end
+            icon:Show()
+            shown[icon] = true
+        end
+    end
+    for _, icon in pairs(logIcons) do
+        if not shown[icon] then icon:Hide() end
+    end
+    logBox:Show()
+end
+
 -- NPC quest lists: an overlay of ours over the right end of each quest button -----------
 
 local overlays = {}   -- pool of our overlay frames
@@ -707,5 +762,36 @@ M:Feature({
         if offerTab then offerTab:Hide() end
         if mapTab then mapTab:Hide() end
         for button in pairs(used) do Release(button) end
+    end,
+})
+
+M:Feature({
+    id = "quest-log",
+    needs = "marks",
+    label = "Quest log",
+    desc = "Shows the mark beside quest titles in the map's quest log.",
+    default = true,
+    perCharacter = true,
+    start = function(f)
+        -- Every 0.1 s the logos follow the guide's answers.
+        local wait = 0
+        f:OnUpdate(function(elapsed)
+            wait = wait - elapsed
+            if wait > 0 then return end
+            wait = 0.1
+            Safe(UpdateQuestLog)
+        end)
+        -- The game rebuilt the list (a header folds, a search), showed or hid it (the map opens or
+        -- closes): the logos follow in the same frame, not at the next 0.1 s.
+        if QuestMapFrame and QuestScrollFrame then
+            if type(QuestLogQuests_Update) == "function" then
+                f:Hook("QuestLogQuests_Update", function() Safe(UpdateQuestLog) end)
+            end
+            f:HookScript(QuestScrollFrame, "OnShow", function() Safe(UpdateQuestLog) end)
+            f:HookScript(QuestScrollFrame, "OnHide", function() if logBox then logBox:Hide() end end)
+        end
+    end,
+    off = function()
+        if logBox then logBox:Hide() end
     end,
 })

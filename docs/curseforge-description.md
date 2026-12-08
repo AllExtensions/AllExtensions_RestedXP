@@ -14,6 +14,7 @@ The guide panels sit below the RestedXP Guides window.
 
 - **When a quest NPC has several quests** — colored RXP marks show which ones your guide needs later
 - **Before you accept a quest** — see which guide and step need it, if any, and check again when you open it on the map
+- **In the map's quest log** — an RXP mark beside each quest title your guide needs later
 
 ## Quest tracker
 
