@@ -2,7 +2,7 @@
 ## Title: AllExtensions: RestedXP for Questie
 ## Notes: Marks map and minimap icons for quests the guide needs later. Hides pickup icons only for lower-level quests the guide doesn't need later.
 ## Author: Oldkisik
-## Version: 1.1.0
+## Version: 1.2.0
 ## IconTexture: Interface\Icons\INV_Scroll_03
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions, Questie
